@@ -155,7 +155,7 @@ async function load(){
 async function askAI(){
   var key=localStorage.getItem('qxai_groq'),out=$('qxai-out'),c=closed();
   if(!key){out.textContent='⚙️ Key বাটনে Groq key (gsk_...) বসান।';return;}
-  if(c.length<30||aiBusy)return;aiBusy=true;
+  if(c.length<30)return;aiBusy=true;
   out.textContent='🤖 AI বিশ্লেষণ করছে…';
   var a=lastA||analyze(c);
   var rows=c.slice(-60).map(function(x){return[x.open,x.high,x.low,x.close].map(function(v){return+v.toFixed(5);}).join(',');}).join('\n');
@@ -185,7 +185,10 @@ async function askAI(){
   }
   aiBusy=false;out.textContent='AI হয়নি: '+err;
 }
-$('qxai-ai').onclick=askAI;
+$('qxai-ai').onclick=async function(){await load();askAI();};
+$('qxai-sig').style.cursor='pointer';
+$('qxai-sig').title='টাচ করলেই নতুন সিগন্যাল';
+$('qxai-sig').onclick=async function(){await load();askAI();};
 $('qxai-auto').onclick=function(){aiAuto=!aiAuto;$('qxai-auto').textContent='Auto AI: '+(aiAuto?'চালু':'বন্ধ');if(aiAuto)askAI();};
 $('qxai-pair').onchange=load;
 if(!localStorage.getItem('qxai_bdt')||!localStorage.getItem('qxai_groq'))askKeys();else load();
