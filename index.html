@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Quotex OTC AI Analyzer</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#0b1220;color:#e8eef7}
+header{position:sticky;top:0;z-index:5;background:#0e1729;border-bottom:1px solid #1e2c47;padding:10px 12px;display:flex;align-items:center;gap:8px}
+.logo{font-weight:800;font-size:17px}.logo span{color:#22c55e}.live{background:#dc2626;color:#fff;font-size:11px;font-weight:800;padding:2px 7px;border-radius:20px}
+.clock{margin-left:auto;font-size:12px;color:#9fb2cc;text-align:right}
+main{max-width:560px;margin:0 auto;padding:10px}
+.card{background:#111c30;border:1px solid #1e2c47;border-radius:14px;padding:12px;margin-bottom:10px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+select,input{flex:1;min-width:140px;background:#0b1220;color:#e8eef7;border:1px solid #2b3d5f;border-radius:10px;padding:11px;font-size:15px}
+button{background:#1d4ed8;color:#fff;border:0;border-radius:10px;padding:11px 14px;font-size:14px;font-weight:700;cursor:pointer}
+button.ghost{background:#1e2c47}button:active{opacity:.8}
+.price{font-size:30px;font-weight:800}.payout{color:#22c55e;font-weight:800}.muted{color:#9fb2cc;font-size:12px}
+canvas{width:100%;height:280px;display:block;background:#0a101d;border-radius:10px}
+.signal{text-align:center;padding:14px;border-radius:14px;background:#1e2c47}
+.signal.call{background:#14532d}.signal.put{background:#7f1d1d}.signal.wait{background:#713f12}
+.signal .big{font-size:40px;font-weight:900;letter-spacing:1px}.signal .conf{font-size:15px;font-weight:700}
+.bar{height:10px;background:rgba(255,255,255,.18);border-radius:8px;overflow:hidden;margin:10px 0 4px}.bar i{display:block;height:100%;background:#fff;width:0;transition:width .4s}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.stat{background:#0b1220;border:1px solid #1e2c47;border-radius:10px;padding:9px}
+.stat b{display:block;font-size:16px}.stat span{font-size:11px;color:#9fb2cc}
+ul{margin:6px 0;padding-left:18px;font-size:13px;line-height:1.55}
+.warn{font-size:12px;color:#fbbf24;line-height:1.5}.err{color:#f87171;font-size:13px}
+.hist{font-size:12px;line-height:1.7;color:#c7d4ea}
+details summary{cursor:pointer;font-weight:700;padding:4px 0}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">Quotex <span>OTC</span> AI Analyzer</div><div class="live">LIVE</div>
+  <div class="clock"><div id="clock">--:--:--</div><div>পরের ক্যান্ডেল: <b id="countdown">--</b>সে.</div></div>
+</header>
+<main>
+  <section class="card">
+    <div class="row">
+      <select id="pair" aria-label="OTC পেয়ার"></select>
+      <button id="refresh">↻ রিফ্রেশ</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <div class="price" id="price">—</div>
+      <div><div class="payout" id="payout">Payout —</div><div class="muted" id="pairInfo">OTC · M1 · Expiry 1 মিনিট</div></div>
+    </div>
+    <canvas id="chart" width="1000" height="560"></canvas>
+    <div class="muted" id="status">লাইভ ডেটা আসছে…</div>
+  </section>
+
+  <section class="card">
+    <div class="signal wait" id="signalBox">
+      <div class="muted" style="color:#e8eef7">AI সিগন্যাল</div>
+      <div class="big" id="signal">WAIT</div>
+      <div class="conf" id="conf">Confidence —</div>
+      <div class="bar"><i id="confBar"></i></div>
+      <div class="muted" style="color:#e8eef7" id="entry">Entry: পরের মিনিটের শুরুতে · Expiry: 1 মিনিট</div>
+    </div>
+    <ul id="reasons"><li>API key দিলে ক্যান্ডেল বিশ্লেষণ চালু হবে।</li></ul>
+    <div class="grid">
+      <div class="stat"><span>RSI (14)</span><b id="rsi">—</b></div>
+      <div class="stat"><span>EMA 9 / 21 / 50</span><b id="ema">—</b></div>
+      <div class="stat"><span>MACD Histogram</span><b id="macd">—</b></div>
+      <div class="stat"><span>Bollinger অবস্থান</span><b id="bb">—</b></div>
+      <div class="stat"><span>Trend (শেষ ১০ ক্যান্ডেল)</span><b id="trend">—</b></div>
+      <div class="stat"><span>Candlestick Pattern</span><b id="pattern">—</b></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <details id="settings" open>
+      <summary>⚙️ API Key সেটিংস</summary>
+      <p class="muted">Bangladeshi Trader-এর ফ্রি ট্রায়াল/প্ল্যানের key এখানে বসান। Key শুধু আপনার ফোনের ব্রাউজারেই সেভ থাকে, কোডে থাকে না। কারও সঙ্গে শেয়ার করবেন না।</p>
+      <div class="row">
+        <input id="apiKey" type="password" placeholder="API-XXXX-XXXX-XXXX-XXXX" autocomplete="off">
+        <button id="saveKey">সেভ করুন</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="ghost" id="clearKey">Key মুছুন</button>
+        <button class="ghost" id="voiceBtn">🔊 Voice: বন্ধ</button>
+        <button class="ghost" id="demoBtn">🧪 টেস্ট ডেটা দেখুন</button>
+      </div>
+      <div class="err" id="error"></div>
+    </details>
+  </section>
+
+  <section class="card">
+    <b>সিগন্যাল হিস্ট্রি (এই ফোনে)</b>
+    <div class="hist" id="history">এখনো কোনো CALL/PUT সিগন্যাল হয়নি।</div>
+  </section>
+
+  <section class="card warn">
+    ⚠️ এটি শুধু সিগন্যাল দেখায়, নিজে ট্রেড করে না। ট্রেড Quotex-এ নিজে নিতে হবে। কোনো সিগন্যালই লাভের গ্যারান্টি নয় — আগে demo-তে যাচাই করুন, এক ট্রেডে ব্যালান্সের ১–২%-এর বেশি ঝুঁকি নেবেন না। Confidence 70-এর নিচে হলে WAIT — তখন ট্রেড না নেওয়াই নিয়ম।
+  </section>
+</main>
+
+<script>
+"use strict";
+/* ---------- Indicator math (pure, testable) ---------- */
+function emaSeries(values, period){
+  const k=2/(period+1), out=[]; let prev=null;
+  for(const v of values){ prev = prev===null ? v : v*k + prev*(1-k); out.push(prev); }
+  return out;
+}
+function rsiValue(closes, period){
+  period=period||14; if(closes.length<period+1) return null;
+  let gain=0, loss=0;
+  for(let i=closes.length-period;i<closes.length;i++){ const d=closes[i]-closes[i-1]; if(d>0)gain+=d; else loss-=d; }
+  if(loss===0) return 100; const rs=(gain/period)/(loss/period); return 100-100/(1+rs);
+}
+function macdHist(closes){
+  if(closes.length<35) return null;
+  const fast=emaSeries(closes,12), slow=emaSeries(closes,26);
+  const line=closes.map((_,i)=>fast[i]-slow[i]);
+  const sig=emaSeries(line,9);
+  return line[line.length-1]-sig[sig.length-1];
+}
+function bollinger(closes, period, mult){
+  period=period||20; mult=mult||2; if(closes.length<period) return null;
+  const slice=closes.slice(-period), mean=slice.reduce((a,b)=>a+b,0)/period;
+  const sd=Math.sqrt(slice.reduce((a,b)=>a+(b-mean)*(b-mean),0)/period);
+  return {upper:mean+mult*sd, mid:mean, lower:mean-mult*sd};
+}
+function detectPattern(c){
+  if(c.length<3) return {name:"—",dir:0};
+  const a=c[c.length-3], b=c[c.length-2], d=c[c.length-1];
+  const body=x=>Math.abs(x.close-x.open), range=x=>Math.max(x.high-x.low,1e-12);
+  const green=x=>x.close>x.open, red=x=>x.close<x.open;
+  if(green(d)&&red(b)&&d.close>=b.open&&d.open<=b.close&&body(d)>body(b)) return {name:"Bullish Engulfing",dir:1};
+  if(red(d)&&green(b)&&d.close<=b.open&&d.open>=b.close&&body(d)>body(b)) return {name:"Bearish Engulfing",dir:-1};
+  if(red(a)&&body(b)<range(b)*0.3&&green(d)&&d.close>(a.open+a.close)/2) return {name:"Morning Star",dir:1};
+  if(green(a)&&body(b)<range(b)*0.3&&red(d)&&d.close<(a.open+a.close)/2) return {name:"Evening Star",dir:-1};
+  const lowerWick=Math.min(d.open,d.close)-d.low, upperWick=d.high-Math.max(d.open,d.close);
+  if(lowerWick>body(d)*2&&upperWick<body(d)) return {name:"Hammer",dir:1};
+  if(upperWick>body(d)*2&&lowerWick<body(d)) return {name:"Shooting Star",dir:-1};
+  if(body(d)<range(d)*0.1) return {name:"Doji (অনিশ্চিত)",dir:0};
+  if(body(d)>range(d)*0.85) return {name:green(d)?"Bullish Marubozu":"Bearish Marubozu",dir:green(d)?1:-1};
+  return {name:"স্পষ্ট প্যাটার্ন নেই",dir:0};
+}
+function analyze(candles){
+  // candles: oldest -> newest, closed candles only
+  const closes=candles.map(c=>c.close), last=candles[candles.length-1];
+  const e9=emaSeries(closes,9), e21=emaSeries(closes,21), e50=emaSeries(closes,50);
+  const rsi=rsiValue(closes), macd=macdHist(closes), bb=bollinger(closes), pat=detectPattern(candles);
+  const recent=candles.slice(-10);
+  const slope=recent.length>1 ? (recent[recent.length-1].close-recent[0].close)/recent[0].close : 0;
+  const support=Math.min.apply(null,candles.slice(-30).map(c=>c.low));
+  const resistance=Math.max.apply(null,candles.slice(-30).map(c=>c.high));
+  let bull=0, bear=0; const reasons=[];
+  if(e9[e9.length-1]>e21[e21.length-1]){bull+=18;reasons.push("EMA 9, EMA 21-এর উপরে — স্বল্পমেয়াদি trend উপরে।");}
+  else{bear+=18;reasons.push("EMA 9, EMA 21-এর নিচে — স্বল্পমেয়াদি trend নিচে।");}
+  if(last.close>e50[e50.length-1]){bull+=10;reasons.push("দাম EMA 50-এর উপরে।");}
+  else{bear+=10;reasons.push("দাম EMA 50-এর নিচে।");}
+  if(rsi!==null){
+    if(rsi>=55&&rsi<=70){bull+=14;reasons.push("RSI "+rsi.toFixed(0)+" — ক্রেতাদের শক্তি আছে, অতিরিক্ত গরম নয়।");}
+    else if(rsi>=30&&rsi<=45){bear+=14;reasons.push("RSI "+rsi.toFixed(0)+" — বিক্রেতাদের শক্তি আছে।");}
+    else if(rsi>75){bear+=4;reasons.push("RSI "+rsi.toFixed(0)+" — overbought, উপরে গেলে সতর্কতা।");}
+    else if(rsi<25){bull+=4;reasons.push("RSI "+rsi.toFixed(0)+" — oversold, নিচে গেলে সতর্কতা।");}
+    else reasons.push("RSI "+rsi.toFixed(0)+" — মাঝামাঝি, স্পষ্ট দিক নেই।");
+  }
+  if(macd!==null){
+    if(Math.abs(macd)/last.close<0.00002){reasons.push("MACD histogram প্রায় শূন্য — momentum স্পষ্ট নয়।");}
+    else if(macd>0){bull+=16;reasons.push("MACD histogram positive — momentum উপরে।");}
+    else{bear+=16;reasons.push("MACD histogram negative — momentum নিচে।");}
+  }
+  if(bb){
+    const pos=(last.close-bb.lower)/Math.max(bb.upper-bb.lower,1e-12);
+    if(pos>0.55&&pos<0.9){bull+=10;reasons.push("দাম Bollinger-এর উপরের অর্ধেকে।");}
+    else if(pos<0.45&&pos>0.1){bear+=10;reasons.push("দাম Bollinger-এর নিচের অর্ধেকে।");}
+    else if(pos>=0.9){bear+=3;reasons.push("দাম Bollinger upper band ছুঁয়েছে — ফিরে আসার ঝুঁকি।");}
+    else if(pos<=0.1){bull+=3;reasons.push("দাম Bollinger lower band ছুঁয়েছে — ফিরে আসার সম্ভাবনা।");}
+  }
+  if(slope>0.0004){bull+=12;reasons.push("শেষ ১০ ক্যান্ডেলে দাম উপরের দিকে গেছে।");}
+  else if(slope<-0.0004){bear+=12;reasons.push("শেষ ১০ ক্যান্ডেলে দাম নিচের দিকে গেছে।");}
+  else reasons.push("শেষ ১০ ক্যান্ডেল প্রায় sideways — trend দুর্বল।");
+  if(pat.dir>0){bull+=14;reasons.push("Pattern: "+pat.name+" (bullish)।");}
+  else if(pat.dir<0){bear+=14;reasons.push("Pattern: "+pat.name+" (bearish)।");}
+  else reasons.push("Pattern: "+pat.name+"।");
+  const range30=Math.max(resistance-support,1e-12);
+  if((resistance-last.close)/range30<0.08){bear+=4;reasons.push("দাম resistance-এর খুব কাছে — CALL ঝুঁকিপূর্ণ।");}
+  if((last.close-support)/range30<0.08){bull+=4;reasons.push("দাম support-এর খুব কাছে — PUT ঝুঁকিপূর্ণ।");}
+  const total=bull+bear, win=Math.max(bull,bear);
+  let confidence=total?Math.round(win/total*100):0;
+  confidence=Math.min(confidence,92);
+  const sideways=Math.abs(slope)<=0.0004 && Math.abs(e9[e9.length-1]-e21[e21.length-1])/last.close<0.0003;
+  let signal="WAIT";
+  if(sideways) confidence=Math.min(confidence,65);
+  if(!sideways && confidence>=70) signal=bull>bear?"CALL":"PUT";
+  if(sideways) reasons.push("Sideways market — নিয়ম অনুযায়ী WAIT।");
+  if(signal==="WAIT"&&confidence<70) reasons.push("Confidence 70-এর নিচে — ট্রেড না নেওয়াই ভালো।");
+  return {signal,confidence,bull,bear,reasons,rsi,macd,bb,pattern:pat.name,slope,
+    ema9:e9[e9.length-1],ema21:e21[e21.length-1],ema50:e50[e50.length-1],support,resistance};
+}
+if(typeof module!=="undefined"&&module.exports){module.exports={analyze,emaSeries,rsiValue,macdHist,bollinger,detectPattern};}
+
+/* ---------- App ---------- */
+if(typeof document!=="undefined"){
+const $=id=>document.getElementById(id);
+const PAIRS_URL="https://bangladeshitrader.com/chart/api/pairs";
+const CANDLES_URL="https://bangladeshitrader.com/chart/Qx.php";
+let pairs=[], candles=[], voice=false, lastSpokenMinute="";
+const fmt=(n,d)=>n===null||n===undefined||isNaN(n)?"—":Number(n).toFixed(d===undefined?5:d);
+function dhakaTime(date){return new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Dhaka",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}).format(date);}
+function tickClock(){
+  const now=new Date(); $("clock").textContent="ঢাকা "+dhakaTime(now);
+  $("countdown").textContent=60-now.getSeconds();
+  const next=new Date(now.getTime()+(60-now.getSeconds())*1000);
+  $("entry").textContent="Entry: "+dhakaTime(next).slice(0,5)+" (পরের মিনিট) · Expiry: 1 মিনিট";
+}
+setInterval(tickClock,500); tickClock();
+
+const FALLBACK_PAIRS=["EURUSD_otc","GBPUSD_otc","USDJPY_otc","AUDUSD_otc","USDCAD_otc","USDCHF_otc","EURGBP_otc","EURJPY_otc","GBPJPY_otc","XAUUSD_otc","BTCUSD_otc","USDINR_otc","USDBDT_otc","USDPKR_otc","BRLUSD_otc","USDNGN_otc"]
+  .map(pair=>({pair,display:pair.replace("_otc","").replace(/^(...)(...)$/,"$1/$2"),otc:true,payout:"—",price:null,is_open:true}));
+async function fetchPairs(){
+  if(!pairs.length){ pairs=FALLBACK_PAIRS;
+    $("pair").innerHTML=pairs.map(p=>'<option value="'+p.pair+'">'+p.display+' (OTC)</option>').join("");
+    $("pair").value="EURUSD_otc";
+  }
+  try{
+    const r=await fetch(PAIRS_URL); const j=await r.json();
+    if(!j.success) throw new Error("pair list আসেনি");
+    pairs=j.data.filter(p=>p.otc&&p.is_open).sort((a,b)=>b.payout-a.payout);
+    const sel=$("pair"), current=sel.value;
+    sel.innerHTML=pairs.map(p=>'<option value="'+p.pair+'">'+p.display+' (OTC) · '+p.payout+'%</option>').join("");
+    if(current&&pairs.some(p=>p.pair===current)) sel.value=current;
+    else if(pairs.some(p=>p.pair==="EURUSD_otc")) sel.value="EURUSD_otc";
+    updatePrice();
+  }catch(e){ $("error").textContent="লাইভ পেয়ার ডেটা আসছে না: "+e.message; }
+}
+function currentPair(){return pairs.find(p=>p.pair===$("pair").value);}
+function updatePrice(){
+  const p=currentPair(); if(!p) return;
+  $("price").textContent=p.price===null||p.price===undefined?"—":fmt(p.price,p.price>100?3:5);
+  $("payout").textContent=p.payout==="—"?"Payout —":"Payout "+p.payout+"%";
+  $("pairInfo").textContent=p.display+" (OTC) · M1 · Expiry 1 মিনিট · "+(p.is_open?"খোলা আছে":"বন্ধ");
+}
+async function fetchCandles(){
+  const key=localStorage.getItem("bdt_api_key")||"";
+  if(!key){ $("status").textContent="লাইভ দাম দেখাচ্ছে। ক্যান্ডেল বিশ্লেষণের জন্য নিচে API key বসান।"; drawChart(); return; }
+  const pair=$("pair").value; if(!pair) return;
+  try{
+    const url=CANDLES_URL+"?timeframe=M1&pair="+encodeURIComponent(pair)+"&count=200";
+    let j=null;
+    try{ const r=await fetch(url,{headers:{"X-API-Key":key}}); j=await r.json().catch(()=>null); }catch(e){ j=null; }
+    if(!j||!j.success){ // header পথে না হলে key প্যারামিটার দিয়ে আবার
+      const r=await fetch(url+"&key="+encodeURIComponent(key)); j=await r.json().catch(()=>null);
+    }
+    if(!j) throw new Error("সার্ভার থেকে উত্তর আসেনি — ইন্টারনেট/Chrome-এ খুলেছেন কিনা দেখুন");
+    if(!j.success) throw new Error((j.code||"")+" "+(j.error||"ডেটা আসেনি"));
+    candles=j.data.slice().reverse().map(c=>({epoch:c.epoch,open:+c.open,high:+c.high,low:+c.low,close:+c.close}));
+    $("error").textContent="";
+    $("status").textContent="লাইভ OTC ক্যান্ডেল: "+candles.length+"টি · আপডেট "+dhakaTime(new Date());
+    runAnalysis(); drawChart();
+  }catch(e){ $("error").textContent="ক্যান্ডেল ডেটা আসছে না: "+e.message; }
+}
+function closedCandles(){
+  const nowSec=Math.floor(Date.now()/1000);
+  return candles.filter(c=>c.epoch<=nowSec-60);
+}
+function runAnalysis(){
+  const closed=closedCandles();
+  if(closed.length<55){ $("status").textContent="বিশ্লেষণের জন্য আরও ক্যান্ডেল দরকার ("+closed.length+"/55)।"; return; }
+  const a=analyze(closed);
+  const box=$("signalBox");
+  box.className="signal "+(a.signal==="CALL"?"call":a.signal==="PUT"?"put":"wait");
+  $("signal").textContent=a.signal==="CALL"?"CALL ▲":a.signal==="PUT"?"PUT ▼":"WAIT";
+  $("conf").textContent="Confidence "+a.confidence+"/100"+(a.signal==="WAIT"?" (70+ হলেই সিগন্যাল)":"");
+  $("confBar").style.width=a.confidence+"%";
+  $("reasons").innerHTML=a.reasons.map(r=>"<li>"+r+"</li>").join("");
+  $("rsi").textContent=fmt(a.rsi,1);
+  $("ema").textContent=fmt(a.ema9)+" / "+fmt(a.ema21)+" / "+fmt(a.ema50);
+  $("macd").textContent=a.macd===null?"—":a.macd.toExponential(2);
+  $("bb").textContent=a.bb?fmt(a.bb.lower)+" – "+fmt(a.bb.upper):"—";
+  $("trend").textContent=a.slope>0.0004?"উপরে ▲":a.slope<-0.0004?"নিচে ▼":"Sideways";
+  $("pattern").textContent=a.pattern;
+  if(a.signal!=="WAIT"){
+    const minuteKey=$("pair").value+new Date().toISOString().slice(0,16)+a.signal;
+    if(voice&&lastSpokenMinute!==minuteKey){
+      lastSpokenMinute=minuteKey;
+      try{const u=new SpeechSynthesisUtterance(a.signal==="CALL"?"Call":"Put");u.lang="en-US";speechSynthesis.speak(u);}catch(e){}
+    }
+    saveHistory(a);
+  }
+}
+function saveHistory(a){
+  let h=[]; try{h=JSON.parse(localStorage.getItem("signal_history")||"[]");}catch(e){}
+  const key=$("pair").value+new Date().toISOString().slice(0,16)+a.signal;
+  if(h.some(x=>x.key===key)) {renderHistory(h);return;}
+  h.unshift({key,time:dhakaTime(new Date()),pair:$("pair").value,signal:a.signal,conf:a.confidence});
+  h=h.slice(0,20); localStorage.setItem("signal_history",JSON.stringify(h)); renderHistory(h);
+}
+function renderHistory(h){
+  if(!h||!h.length){$("history").textContent="এখনো কোনো CALL/PUT সিগন্যাল হয়নি।";return;}
+  $("history").innerHTML=h.map(x=>x.time+" · "+x.pair+" · <b>"+x.signal+"</b> · "+x.conf+"/100").join("<br>");
+}
+try{renderHistory(JSON.parse(localStorage.getItem("signal_history")||"[]"));}catch(e){}
+
+function drawChart(){
+  const cv=$("chart"), ctx=cv.getContext("2d"), W=cv.width, H=cv.height;
+  ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle="#1e2c47";ctx.lineWidth=1;
+  for(let i=1;i<5;i++){ctx.beginPath();ctx.moveTo(0,H*i/5);ctx.lineTo(W,H*i/5);ctx.stroke();}
+  const data=candles.slice(-60);
+  if(data.length<2){
+    ctx.fillStyle="#9fb2cc";ctx.font="28px sans-serif";ctx.textAlign="center";
+    ctx.fillText("API key বসালে এখানে লাইভ OTC ক্যান্ডেল চার্ট আসবে",W/2,H/2);
+    return;
+  }
+  let hi=Math.max.apply(null,data.map(c=>c.high)), lo=Math.min.apply(null,data.map(c=>c.low));
+  const pad=(hi-lo)*0.08||hi*0.001; hi+=pad; lo-=pad;
+  const y=v=>H-((v-lo)/(hi-lo))*H, step=W/data.length, bw=Math.max(step*0.6,2);
+  const closes=candles.map(c=>c.close);
+  const e9=emaSeries(closes,9).slice(-60), e21=emaSeries(closes,21).slice(-60);
+  data.forEach((c,i)=>{
+    const x=i*step+step/2, green=c.close>=c.open;
+    ctx.strokeStyle=green?"#22c55e":"#ef4444";ctx.fillStyle=ctx.strokeStyle;ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(x,y(c.high));ctx.lineTo(x,y(c.low));ctx.stroke();
+    const top=y(Math.max(c.open,c.close)), bot=y(Math.min(c.open,c.close));
+    ctx.fillRect(x-bw/2,top,bw,Math.max(bot-top,2));
+  });
+  const line=(arr,color)=>{ctx.strokeStyle=color;ctx.lineWidth=2;ctx.beginPath();
+    arr.forEach((v,i)=>{const x=i*step+step/2;i?ctx.lineTo(x,y(v)):ctx.moveTo(x,y(v));});ctx.stroke();};
+  line(e9,"#38bdf8"); line(e21,"#f59e0b");
+  const last=data[data.length-1];
+  ctx.strokeStyle="#e8eef7";ctx.setLineDash([6,6]);ctx.beginPath();ctx.moveTo(0,y(last.close));ctx.lineTo(W,y(last.close));ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle="#e8eef7";ctx.font="24px sans-serif";ctx.textAlign="right";
+  ctx.fillText(fmt(last.close),W-8,y(last.close)-8);
+  ctx.fillStyle="#38bdf8";ctx.textAlign="left";ctx.fillText("EMA 9",10,28);
+  ctx.fillStyle="#f59e0b";ctx.fillText("EMA 21",110,28);
+}
+
+$("pair").addEventListener("change",()=>{updatePrice();candles=[];drawChart();fetchCandles();});
+$("refresh").addEventListener("click",()=>{fetchPairs();fetchCandles();});
+$("saveKey").addEventListener("click",()=>{
+  const k=$("apiKey").value.replace(/\s+/g,"");
+  if(!k){$("error").textContent="আগে key বসান।";return;}
+  localStorage.setItem("bdt_api_key",k); $("apiKey").value="";
+  $("error").textContent=""; $("status").textContent="Key সেভ হয়েছে (শেষে "+k.slice(-4)+"), ক্যান্ডেল আসছে…";
+  fetchCandles();
+});
+$("clearKey").addEventListener("click",()=>{localStorage.removeItem("bdt_api_key");$("status").textContent="Key মুছে ফেলা হয়েছে।";});
+$("voiceBtn").addEventListener("click",()=>{
+  voice=!voice; $("voiceBtn").textContent=voice?"🔊 Voice: চালু":"🔊 Voice: বন্ধ";
+});
+$("demoBtn").addEventListener("click",()=>{
+  // স্পষ্টভাবে লেবেল করা টেস্ট ডেটা — লাইভ সিগন্যাল নয়
+  candles=[]; let price=1.1000; const start=Math.floor(Date.now()/1000)-200*60;
+  for(let i=0;i<120;i++){
+    const open=price, close=price+0.00035+Math.sin(i/6)*0.00008;
+    candles.push({epoch:start+i*60,open,high:Math.max(open,close)+0.00006,low:Math.min(open,close)-0.00006,close});
+    price=close;
+  }
+  $("status").textContent="🧪 টেস্ট ডেটা (আসল লাইভ ডেটা নয়) — সিগন্যালের হিসাব পরীক্ষা হচ্ছে।";
+  runAnalysis(); drawChart();
+});
+if(localStorage.getItem("bdt_api_key")) $("status").textContent="সেভ করা key পাওয়া গেছে (শেষে "+localStorage.getItem("bdt_api_key").slice(-4)+"), লাইভ ক্যান্ডেল আসছে…";
+fetchPairs().then(fetchCandles);
+setInterval(fetchPairs,5000);
+setInterval(fetchCandles,10000);
+}
+</script>
+</body>
+</html>
