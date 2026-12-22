@@ -69,13 +69,13 @@ details summary{cursor:pointer;font-weight:700;padding:4px 0}
 
 
   <section class="card">
-    <div class="row"><b>🤖 Gemini AI বিশ্লেষণ</b><span class="muted">আসল AI দিয়ে দ্বিতীয় মতামত</span></div>
-    <p class="muted">বাটনে চাপ দিলে শেষ ৬০টা ক্যান্ডেল আর indicator-এর হিসাব Gemini AI-এর কাছে যাবে, AI নিজে CALL / PUT / WAIT বলবে। দুটো মত মিললেই সিগন্যাল শক্তিশালী।</p>
+    <div class="row"><b>🤖 AI বিশ্লেষণ (Gemini / Groq)</b><span class="muted">আসল AI দিয়ে দ্বিতীয় মতামত</span></div>
+    <p class="muted">বাটনে চাপ দিলে শেষ ৬০টা ক্যান্ডেল আর indicator-এর হিসাব AI-এর কাছে যাবে, AI নিজে CALL / PUT / WAIT বলবে। দুটো মত মিললেই সিগন্যাল শক্তিশালী।</p>
     <div class="row">
       <button id="aiBtn" style="flex:1">🤖 AI দিয়ে বিশ্লেষণ করুন</button>
       <button class="ghost" id="aiAutoBtn">Auto AI: বন্ধ</button>
     </div>
-    <div id="aiResult" style="margin-top:10px"><div class="muted">এখনো AI বিশ্লেষণ হয়নি। নিচে সেটিংসে Gemini key বসিয়ে বাটনে চাপ দিন।</div></div>
+    <div id="aiResult" style="margin-top:10px"><div class="muted">এখনো AI বিশ্লেষণ হয়নি। নিচে সেটিংসে AI key বসিয়ে বাটনে চাপ দিন।</div></div>
   </section>
 
   <section class="card">
@@ -86,9 +86,9 @@ details summary{cursor:pointer;font-weight:700;padding:4px 0}
         <input id="apiKey" type="password" placeholder="API-XXXX-XXXX-XXXX-XXXX" autocomplete="off">
         <button id="saveKey">সেভ করুন</button>
       </div>
-      <p class="muted" style="margin-top:12px">Gemini AI-এর ফ্রি key (Google AI Studio থেকে) এখানে বসান। এটাও শুধু আপনার ফোনেই সেভ থাকে।</p>
+      <p class="muted" style="margin-top:12px">AI-এর ফ্রি key এখানে বসান — Gemini (Google AI Studio) অথবা Groq (console.groq.com, gsk_ দিয়ে শুরু)। অ্যাপ নিজেই চিনে নেবে কোনটা। এটাও শুধু আপনার ফোনেই সেভ থাকে।</p>
       <div class="row">
-        <input id="geminiKey" type="password" placeholder="Gemini API key" autocomplete="off">
+        <input id="geminiKey" type="password" placeholder="Gemini অথবা Groq (gsk_...) key" autocomplete="off">
         <button id="saveGemini">সেভ করুন</button>
       </div>
       <div class="row" style="margin-top:8px">
@@ -354,11 +354,11 @@ const GEMINI_MODELS=["gemini-3.8-flash","gemini-2.5-flash","gemini-3.5-flash-lit
 async function askGemini(){
   const key=(localStorage.getItem("gemini_api_key")||"").trim();
   const box=$("aiResult");
-  if(!key){ box.innerHTML='<div class="err">আগে নিচে সেটিংসে Gemini key বসিয়ে সেভ করুন।</div>'; $("settings").open=true; return; }
+  if(!key){ box.innerHTML='<div class="err">আগে নিচে সেটিংসে AI key বসিয়ে সেভ করুন।</div>'; $("settings").open=true; return; }
   const closed=closedCandles();
   if(closed.length<30){ box.innerHTML='<div class="err">ক্যান্ডেল ডেটা এখনো আসেনি — আগে Bangladeshi Trader key দিয়ে লাইভ ক্যান্ডেল আনুন।</div>'; return; }
   if(aiBusy) return; aiBusy=true;
-  box.innerHTML='<div class="muted">🤖 Gemini AI বিশ্লেষণ করছে… কয়েক সেকেন্ড লাগতে পারে।</div>';
+  box.innerHTML='<div class="muted">🤖 AI বিশ্লেষণ (Gemini / Groq) করছে… কয়েক সেকেন্ড লাগতে পারে।</div>';
   const a=lastAnalysis||analyze(closed);
   const last=closed[closed.length-1];
   const bbPos=a.bb?(last.close-a.bb.lower)/Math.max(a.bb.upper-a.bb.lower,1e-12):0.5;
@@ -372,18 +372,29 @@ async function askGemini(){
     ". Predict the NEXT 1-minute candle direction. Be conservative: answer WAIT unless the evidence is clearly strong (confidence 70+). "+
     'Reply ONLY with JSON: {"signal":"CALL|PUT|WAIT","confidence":0-100,"reasons":["short reason in Bengali","short reason in Bengali","short reason in Bengali"],"risk":"one short risk note in Bengali"}';
   let lastErr="";
-  for(const model of GEMINI_MODELS){
+  const providers = key.startsWith("gsk_")
+    ? [{name:"Groq",url:"https://api.groq.com/openai/v1/chat/completions",models:["openai/gpt-oss-120b","qwen/qwen3.8-27b","openai/gpt-oss-20b"]}]
+    : [{name:"Gemini",url:null,models:GEMINI_MODELS}];
+  for(const prov of providers){
+  for(const model of prov.models){
     try{
-      const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{
-        method:"POST",
-        headers:{"Content-Type":"application/json","x-goog-api-key":key},
-        body:JSON.stringify({contents:[{parts:[{text:prompt}]}],
-          generationConfig:{temperature:0.2,responseMimeType:"application/json"}})
-      });
+      const r = prov.url
+        ? await fetch(prov.url,{method:"POST",
+            headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},
+            body:JSON.stringify({model:model,temperature:0.2,response_format:{type:"json_object"},
+              messages:[{role:"user",content:prompt}]})})
+        : await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{
+            method:"POST",
+            headers:{"Content-Type":"application/json","x-goog-api-key":key},
+            body:JSON.stringify({contents:[{parts:[{text:prompt}]}],
+              generationConfig:{temperature:0.2,responseMimeType:"application/json"}})});
+      
       const j=await r.json().catch(()=>null);
-      if(!r.ok||!j){ lastErr=(j&&j.error&&j.error.message)||("HTTP "+r.status); continue; }
-      const text=j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts
-        ? j.candidates[0].content.parts.map(x=>x.text||"").join("") : "";
+      if(!r.ok||!j){ lastErr=(j&&j.error&&(j.error.message||j.error))||("HTTP "+r.status); continue; }
+      const text = prov.url
+        ? (j.choices&&j.choices[0]&&j.choices[0].message?j.choices[0].message.content||"":"")
+        : (j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts
+            ? j.candidates[0].content.parts.map(x=>x.text||"").join("") : "");
       const out=JSON.parse(text);
       const sig=["CALL","PUT","WAIT"].includes(out.signal)?out.signal:"WAIT";
       const conf=Math.max(0,Math.min(100,Math.round(+out.confidence||0)));
@@ -402,8 +413,9 @@ async function askGemini(){
       aiBusy=false; return;
     }catch(e){ lastErr=e.message; }
   }
+  }
   aiBusy=false;
-  box.innerHTML='<div class="err">AI বিশ্লেষণ হয়নি: '+String(lastErr).replace(/</g,"&lt;")+'<br>Gemini key ঠিক আছে কিনা দেখুন, একটু পরে আবার চেষ্টা করুন।</div>';
+  box.innerHTML='<div class="err">AI বিশ্লেষণ হয়নি: '+String(lastErr).replace(/</g,"&lt;")+'<br>AI key ঠিক আছে কিনা দেখুন, একটু পরে আবার চেষ্টা করুন।</div>';
 }
 $("aiBtn").addEventListener("click",askGemini);
 $("aiAutoBtn").addEventListener("click",()=>{
@@ -413,14 +425,14 @@ $("aiAutoBtn").addEventListener("click",()=>{
 });
 $("saveGemini").addEventListener("click",()=>{
   const k=$("geminiKey").value.replace(/\s+/g,"");
-  if(!k){ $("error").textContent="Gemini key-টা বসান।"; return; }
+  if(!k){ $("error").textContent="AI key-টা বসান।"; return; }
   localStorage.setItem("gemini_api_key",k); $("geminiKey").value="";
   $("error").textContent="";
-  $("aiResult").innerHTML='<div class="muted">Gemini key সেভ হয়েছে (শেষে '+k.slice(-4)+')। AI বিশ্লেষণ শুরু হচ্ছে…</div>';
+  $("aiResult").innerHTML='<div class="muted">AI key সেভ হয়েছে (শেষে '+k.slice(-4)+')। AI বিশ্লেষণ শুরু হচ্ছে…</div>';
   askGemini();
 });
 if(localStorage.getItem("gemini_api_key"))
-  $("aiResult").innerHTML='<div class="muted">Gemini key সেভ করা আছে। 🤖 বাটনে চাপ দিলে AI বিশ্লেষণ হবে।</div>';
+  $("aiResult").innerHTML='<div class="muted">AI key সেভ করা আছে। 🤖 বাটনে চাপ দিলে AI বিশ্লেষণ হবে।</div>';
 
 $("pair").addEventListener("change",()=>{updatePrice();candles=[];drawChart();fetchCandles();});
 $("refresh").addEventListener("click",()=>{fetchPairs();fetchCandles();});
