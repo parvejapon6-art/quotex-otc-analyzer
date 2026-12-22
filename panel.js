@@ -131,6 +131,39 @@ function fullPatterns(c){
   return out;
 }
 
+
+function allCandleScan(c){
+  var out=[],w=c.slice(-60),n=w.length;
+  var g=function(x){return x.close>x.open;},r=function(x){return x.close<x.open;};
+  var body=function(x){return Math.abs(x.close-x.open);};
+  var range=function(x){return Math.max(x.high-x.low,1e-12);};
+  var cnt={engB:0,engS:0,hammer:0,star:0,doji:0,maruB:0,maruS:0,green:0,red:0};
+  var streak=0,maxG=0,maxR=0,cur=0,dir=0;
+  for(var i=0;i<n;i++){var d=w[i],b=w[i-1];
+    if(g(d))cnt.green++;else if(r(d))cnt.red++;
+    if(b&&g(d)&&r(b)&&d.close>=b.open&&d.open<=b.close)cnt.engB++;
+    if(b&&r(d)&&g(b)&&d.close<=b.open&&d.open>=b.close)cnt.engS++;
+    var lw=Math.min(d.open,d.close)-d.low,uw=d.high-Math.max(d.open,d.close);
+    if(lw>body(d)*2&&uw<body(d))cnt.hammer++;
+    if(uw>body(d)*2&&lw<body(d))cnt.star++;
+    if(body(d)<range(d)*0.1)cnt.doji++;
+    if(body(d)>range(d)*0.85){if(g(d))cnt.maruB++;else cnt.maruS++;}
+    var dd=g(d)?1:(r(d)?-1:0);
+    if(dd===dir&&dd!==0)cur++;else{dir=dd;cur=dd?1:0;}
+    if(dir>0)maxG=Math.max(maxG,cur);if(dir<0)maxR=Math.max(maxR,cur);
+  }
+  out.push('সব '+n+' ক্যান্ডেল: '+cnt.green+' সবুজ / '+cnt.red+' লাল');
+  out.push('Engulfing ▲'+cnt.engB+' ▼'+cnt.engS+' · Hammer '+cnt.hammer+' · Shooting Star '+cnt.star+' · Doji '+cnt.doji);
+  out.push('Marubozu ▲'+cnt.maruB+' ▼'+cnt.maruS+' · সবচেয়ে লম্বা ধারা: সবুজ '+maxG+' / লাল '+maxR);
+  var first=w[0].close,last=w[n-1].close,mid=w[Math.floor(n/2)].close;
+  out.push(last>mid&&mid>first?'গঠন: Higher High + Higher Low (আপট্রেন্ড) ▲':
+           last<mid&&mid<first?'গঠন: Lower High + Lower Low (ডাউনট্রেন্ড) ▼':'গঠন: সাইডওয়ে / রেঞ্জ');
+  var bodies=w.map(body),avg=bodies.reduce(function(x,y){return x+y;},0)/n;
+  out.push(body(w[n-1])>avg*1.5?'শেষ ক্যান্ডেল: বড় বডি — শক্তিশালী মোমেন্টাম':
+           body(w[n-1])<avg*0.5?'শেষ ক্যান্ডেল: ছোট বডি — দুর্বল/অনিশ্চিত':'শেষ ক্যান্ডেল: স্বাভাবিক বডি');
+  return out;
+}
+
 var PAIRS=["EURUSD_otc","GBPUSD_otc","USDJPY_otc","AUDUSD_otc","USDCAD_otc","USDCHF_otc","EURGBP_otc","EURJPY_otc","GBPJPY_otc","XAUUSD_otc","BTCUSD_otc","USDINR_otc","USDBDT_otc","USDPKR_otc","BRLUSD_otc","USDNGN_otc"];
 var candles=[],lastA=null,aiAuto=false,lastAiEpoch=0,aiBusy=false;
 var d=document.createElement('div');d.id='qxai-panel';
@@ -170,7 +203,7 @@ async function load(){
   var key=localStorage.getItem('qxai_bdt');
   if(!key){$('qxai-why').textContent='⚙️ Key বাটনে চাপ দিয়ে দুটো key বসান।';return;}
   try{
-    var url='https://bangladeshitrader.com/chart/Qx.php?timeframe=M1&pair='+$('qxai-pair').value+'&count=200&key='+encodeURIComponent(key);
+    var url='https://bangladeshitrader.com/chart/Qx.php?timeframe=M1&pair='+$('qxai-pair').value+'&count=120&key='+encodeURIComponent(key);
     var r=await fetch(url),j=await r.json();
     if(!j.success)throw new Error((j.code||'')+' '+(j.error||'ডেটা আসেনি'));
     candles=j.data.slice().reverse().map(function(c){return{epoch:c.epoch,open:+c.open,high:+c.high,low:+c.low,close:+c.close};});
@@ -180,7 +213,7 @@ async function load(){
     $('qxai-conf').textContent='Confidence '+a.confidence+'/100';
     $('qxai-sig').style.background=a.signal==='CALL'?'#14532d':a.signal==='PUT'?'#7f1d1d':'#713f12';
     $('qxai-price').textContent=$('qxai-pair').value.replace('_otc','')+' · '+c[c.length-1].close.toFixed(5)+' · RSI '+(a.rsi?a.rsi.toFixed(0):'—');
-    $('qxai-why').innerHTML='<b>প্যাটার্ন:</b><br>'+fullPatterns(c).map(function(x){return '• '+x;}).join('<br>')
+    $('qxai-why').innerHTML='<b>প্যাটার্ন:</b><br>'+fullPatterns(c).concat(allCandleScan(c)).map(function(x){return '• '+x;}).join('<br>')
     +'<br><b>কারণ:</b><br>'+a.reasons.slice(0,3).map(function(x){return '• '+x;}).join('<br>');
     if(aiAuto&&c[c.length-1].epoch!==lastAiEpoch){lastAiEpoch=c[c.length-1].epoch;askAI();}
   }catch(e){$('qxai-why').textContent='ডেটা আসছে না: '+e.message;}
@@ -189,20 +222,20 @@ async function askAI(){
   var key=localStorage.getItem('qxai_groq'),out=$('qxai-out'),c=closed();
   if(!key){out.textContent='⚙️ Key বাটনে Groq key (gsk_...) বসান।';return;}
   if(c.length<30)return;aiBusy=true;
-  out.textContent='🤖 AI বিশ্লেষণ করছে…';
+  out.innerHTML='⚡ সিদ্ধান্ত: <b>'+a.signal+' '+a.confidence+'</b> — AI যাচাই করছে…';
   var a=lastA||analyze(c);
   var rows=c.slice(-60).map(function(x){return[x.open,x.high,x.low,x.close].map(function(v){return+v.toFixed(5);}).join(',');}).join('\n');
   var prompt='You are a careful technical analyst for 1-minute OTC binary options (Quotex). Pair: '+$('qxai-pair').value+
    '. Last 60 one-minute candles (open,high,low,close), oldest first:\n'+rows+
    '\nRSI='+(a.rsi?a.rsi.toFixed(1):'n/a')+', EMA9='+a.ema9.toFixed(5)+', EMA21='+a.ema21.toFixed(5)+', EMA50='+a.ema50.toFixed(5)+
-   ', MACD hist='+(a.macd===null?'n/a':a.macd.toFixed(6))+', patterns=['+fullPatterns(c).join('; ')+'], pattern='+a.pattern+', rule-based='+a.signal+' '+a.confidence+
+   ', MACD hist='+(a.macd===null?'n/a':a.macd.toFixed(6))+', patterns=['+fullPatterns(c).concat(allCandleScan(c)).join('; ')+'], pattern='+a.pattern+', rule-based='+a.signal+' '+a.confidence+
    '. Predict NEXT 1-minute candle. Be conservative: WAIT unless clearly strong (70+). Reply ONLY JSON: {"signal":"CALL|PUT|WAIT","confidence":0-100,"reasons":["short Bengali","short Bengali"],"risk":"short Bengali"}';
-  var models=['openai/gpt-oss-120b','qwen/qwen3.8-27b','openai/gpt-oss-20b'],err='';
+  var models=['openai/gpt-oss-20b','qwen/qwen3.8-27b','openai/gpt-oss-120b'],err='';
   for(var i=0;i<models.length;i++){
     try{
       var r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',
         headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
-        body:JSON.stringify({model:models[i],temperature:0.2,response_format:{type:'json_object'},messages:[{role:'user',content:prompt}]})});
+        body:JSON.stringify({model:models[i],temperature:0.2,max_tokens:220,reasoning_effort:'low',response_format:{type:'json_object'},messages:[{role:'user',content:prompt}]})});
       var j=await r.json().catch(function(){return null;});
       if(!r.ok||!j){err=(j&&j.error&&(j.error.message||j.error))||('HTTP '+r.status);continue;}
       var o=JSON.parse(j.choices[0].message.content);
