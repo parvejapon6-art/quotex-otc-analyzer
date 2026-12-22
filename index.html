@@ -225,7 +225,7 @@ async function fetchPairs(){
     if(current&&pairs.some(p=>p.pair===current)) sel.value=current;
     else if(pairs.some(p=>p.pair==="EURUSD_otc")) sel.value="EURUSD_otc";
     updatePrice();
-  }catch(e){ $("error").textContent="লাইভ পেয়ার ডেটা আসছে না: "+e.message; }
+  }catch(e){ $("error").textContent=""; }
 }
 function currentPair(){return pairs.find(p=>p.pair===$("pair").value);}
 function updatePrice(){
