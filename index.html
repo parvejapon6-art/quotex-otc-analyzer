@@ -248,6 +248,9 @@ async function fetchCandles(){
     if(!j) throw new Error("সার্ভার থেকে উত্তর আসেনি — ইন্টারনেট/Chrome-এ খুলেছেন কিনা দেখুন");
     if(!j.success) throw new Error((j.code||"")+" "+(j.error||"ডেটা আসেনি"));
     candles=j.data.slice().reverse().map(c=>({epoch:c.epoch,open:+c.open,high:+c.high,low:+c.low,close:+c.close}));
+    const lastC=candles[candles.length-1];
+    if(lastC){ $("price").textContent=fmt(lastC.close,lastC.close>100?3:5); }
+    if(j.data[0]&&j.data[0].payout) $("payout").textContent="Payout "+j.data[0].payout+"%";
     $("error").textContent="";
     $("status").textContent="লাইভ OTC ক্যান্ডেল: "+candles.length+"টি · আপডেট "+dhakaTime(new Date());
     runAnalysis(); drawChart();
