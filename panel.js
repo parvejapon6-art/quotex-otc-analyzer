@@ -190,4 +190,11 @@ $('qxai-auto').onclick=function(){aiAuto=!aiAuto;$('qxai-auto').textContent='Aut
 $('qxai-pair').onchange=load;
 if(!localStorage.getItem('qxai_bdt')||!localStorage.getItem('qxai_groq'))askKeys();else load();
 setInterval(load,10000);
+function tickEntry(){
+  var now=new Date(),sec=60-now.getSeconds();
+  var next=new Date(now.getTime()+sec*1000);
+  var t=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Dhaka',hour:'2-digit',minute:'2-digit',hour12:false}).format(next);
+  var el=$('qxai-entry'); if(el)el.textContent='⏰ Entry: '+t+' (আর '+sec+' সে.) · Expiry 1 মিনিট';
+}
+setInterval(tickEntry,500);tickEntry();
 })();
