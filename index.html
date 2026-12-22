@@ -67,6 +67,17 @@ details summary{cursor:pointer;font-weight:700;padding:4px 0}
     </div>
   </section>
 
+
+  <section class="card">
+    <div class="row"><b>🤖 Gemini AI বিশ্লেষণ</b><span class="muted">আসল AI দিয়ে দ্বিতীয় মতামত</span></div>
+    <p class="muted">বাটনে চাপ দিলে শেষ ৬০টা ক্যান্ডেল আর indicator-এর হিসাব Gemini AI-এর কাছে যাবে, AI নিজে CALL / PUT / WAIT বলবে। দুটো মত মিললেই সিগন্যাল শক্তিশালী।</p>
+    <div class="row">
+      <button id="aiBtn" style="flex:1">🤖 AI দিয়ে বিশ্লেষণ করুন</button>
+      <button class="ghost" id="aiAutoBtn">Auto AI: বন্ধ</button>
+    </div>
+    <div id="aiResult" style="margin-top:10px"><div class="muted">এখনো AI বিশ্লেষণ হয়নি। নিচে সেটিংসে Gemini key বসিয়ে বাটনে চাপ দিন।</div></div>
+  </section>
+
   <section class="card">
     <details id="settings" open>
       <summary>⚙️ API Key সেটিংস</summary>
@@ -74,6 +85,11 @@ details summary{cursor:pointer;font-weight:700;padding:4px 0}
       <div class="row">
         <input id="apiKey" type="password" placeholder="API-XXXX-XXXX-XXXX-XXXX" autocomplete="off">
         <button id="saveKey">সেভ করুন</button>
+      </div>
+      <p class="muted" style="margin-top:12px">Gemini AI-এর ফ্রি key (Google AI Studio থেকে) এখানে বসান। এটাও শুধু আপনার ফোনেই সেভ থাকে।</p>
+      <div class="row">
+        <input id="geminiKey" type="password" placeholder="Gemini API key" autocomplete="off">
+        <button id="saveGemini">সেভ করুন</button>
       </div>
       <div class="row" style="margin-top:8px">
         <button class="ghost" id="clearKey">Key মুছুন</button>
@@ -198,7 +214,7 @@ if(typeof document!=="undefined"){
 const $=id=>document.getElementById(id);
 const PAIRS_URL="https://bangladeshitrader.com/chart/api/pairs";
 const CANDLES_URL="https://bangladeshitrader.com/chart/Qx.php";
-let pairs=[], candles=[], voice=false, lastSpokenMinute="";
+let pairs=[], candles=[], voice=false, lastSpokenMinute="", lastAnalysis=null, aiAuto=false, lastAiEpoch=0, aiBusy=false;
 const fmt=(n,d)=>n===null||n===undefined||isNaN(n)?"—":Number(n).toFixed(d===undefined?5:d);
 function dhakaTime(date){return new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Dhaka",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}).format(date);}
 function tickClock(){
@@ -263,7 +279,7 @@ function closedCandles(){
 function runAnalysis(){
   const closed=closedCandles();
   if(closed.length<55){ $("status").textContent="বিশ্লেষণের জন্য আরও ক্যান্ডেল দরকার ("+closed.length+"/55)।"; return; }
-  const a=analyze(closed);
+  const a=analyze(closed); lastAnalysis=a;
   const box=$("signalBox");
   box.className="signal "+(a.signal==="CALL"?"call":a.signal==="PUT"?"put":"wait");
   $("signal").textContent=a.signal==="CALL"?"CALL ▲":a.signal==="PUT"?"PUT ▼":"WAIT";
@@ -332,6 +348,80 @@ function drawChart(){
   ctx.fillStyle="#f59e0b";ctx.fillText("EMA 21",110,28);
 }
 
+
+/* ---------- Gemini AI ---------- */
+const GEMINI_MODELS=["gemini-3.8-flash","gemini-2.5-flash","gemini-3.5-flash-lite"];
+async function askGemini(){
+  const key=(localStorage.getItem("gemini_api_key")||"").trim();
+  const box=$("aiResult");
+  if(!key){ box.innerHTML='<div class="err">আগে নিচে সেটিংসে Gemini key বসিয়ে সেভ করুন।</div>'; $("settings").open=true; return; }
+  const closed=closedCandles();
+  if(closed.length<30){ box.innerHTML='<div class="err">ক্যান্ডেল ডেটা এখনো আসেনি — আগে Bangladeshi Trader key দিয়ে লাইভ ক্যান্ডেল আনুন।</div>'; return; }
+  if(aiBusy) return; aiBusy=true;
+  box.innerHTML='<div class="muted">🤖 Gemini AI বিশ্লেষণ করছে… কয়েক সেকেন্ড লাগতে পারে।</div>';
+  const a=lastAnalysis||analyze(closed);
+  const last=closed[closed.length-1];
+  const bbPos=a.bb?(last.close-a.bb.lower)/Math.max(a.bb.upper-a.bb.lower,1e-12):0.5;
+  const rows=closed.slice(-60).map(c=>[c.open,c.high,c.low,c.close].map(v=>+v.toFixed(5)).join(",")).join("\n");
+  const prompt="You are a careful technical analyst for 1-minute OTC binary options (Quotex). Pair: "+$("pair").value+
+    ". Below are the last 60 one-minute candles (open,high,low,close), oldest first:\n"+rows+
+    "\nIndicator summary: RSI="+(a.rsi===null?"n/a":a.rsi.toFixed(1))+", EMA9="+a.ema9.toFixed(5)+", EMA21="+a.ema21.toFixed(5)+", EMA50="+a.ema50.toFixed(5)+
+    ", MACD histogram="+(a.macd===null?"n/a":a.macd.toFixed(6))+", Bollinger position="+bbPos.toFixed(2)+" (0=lower band,1=upper band), trend last 10 candles="+(a.slope*100).toFixed(3)+
+    "%, pattern="+a.pattern+", support="+a.support.toFixed(5)+", resistance="+a.resistance.toFixed(5)+
+    ", rule-based signal="+a.signal+" confidence "+a.confidence+
+    ". Predict the NEXT 1-minute candle direction. Be conservative: answer WAIT unless the evidence is clearly strong (confidence 70+). "+
+    'Reply ONLY with JSON: {"signal":"CALL|PUT|WAIT","confidence":0-100,"reasons":["short reason in Bengali","short reason in Bengali","short reason in Bengali"],"risk":"one short risk note in Bengali"}';
+  let lastErr="";
+  for(const model of GEMINI_MODELS){
+    try{
+      const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{
+        method:"POST",
+        headers:{"Content-Type":"application/json","x-goog-api-key":key},
+        body:JSON.stringify({contents:[{parts:[{text:prompt}]}],
+          generationConfig:{temperature:0.2,responseMimeType:"application/json"}})
+      });
+      const j=await r.json().catch(()=>null);
+      if(!r.ok||!j){ lastErr=(j&&j.error&&j.error.message)||("HTTP "+r.status); continue; }
+      const text=j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts
+        ? j.candidates[0].content.parts.map(x=>x.text||"").join("") : "";
+      const out=JSON.parse(text);
+      const sig=["CALL","PUT","WAIT"].includes(out.signal)?out.signal:"WAIT";
+      const conf=Math.max(0,Math.min(100,Math.round(+out.confidence||0)));
+      const agree=(sig===a.signal&&sig!=="WAIT");
+      const verdict=agree&&conf>=70&&a.confidence>=70
+        ? "✅ দুটো মতই মিলেছে — সিগন্যাল শক্তিশালী ("+sig+")"
+        : (sig==="WAIT"||a.signal==="WAIT" ? "⏳ একদিকে WAIT — ট্রেড না নেওয়াই ভালো" : "⚠️ দুটো মত মেলেনি — ট্রেড নেবেন না");
+      const esc=x=>String(x).replace(/</g,"&lt;");
+      box.innerHTML='<div class="signal '+(sig==="CALL"?"call":sig==="PUT"?"put":"wait")+'">'+
+        '<div class="muted" style="color:#e8eef7">Gemini AI-এর মত ('+model+')</div>'+
+        '<div class="big">'+sig+'</div><div class="conf">AI Confidence '+conf+'</div>'+
+        '<div class="muted" style="color:#e8eef7">'+verdict+'</div></div>'+
+        '<ul>'+(out.reasons||[]).map(x=>"<li>"+esc(x)+"</li>").join("")+'</ul>'+
+        (out.risk?'<div class="warn">ঝুঁকি: '+esc(out.risk)+'</div>':"")+
+        '<div class="muted">ঢাকা '+dhakaTime(new Date())+' · হিসাব-ভিত্তিক সিগন্যাল: '+a.signal+' '+a.confidence+'</div>';
+      aiBusy=false; return;
+    }catch(e){ lastErr=e.message; }
+  }
+  aiBusy=false;
+  box.innerHTML='<div class="err">AI বিশ্লেষণ হয়নি: '+String(lastErr).replace(/</g,"&lt;")+'<br>Gemini key ঠিক আছে কিনা দেখুন, একটু পরে আবার চেষ্টা করুন।</div>';
+}
+$("aiBtn").addEventListener("click",askGemini);
+$("aiAutoBtn").addEventListener("click",()=>{
+  aiAuto=!aiAuto;
+  $("aiAutoBtn").textContent="Auto AI: "+(aiAuto?"চালু":"বন্ধ");
+  if(aiAuto) askGemini();
+});
+$("saveGemini").addEventListener("click",()=>{
+  const k=$("geminiKey").value.replace(/\s+/g,"");
+  if(!k){ $("error").textContent="Gemini key-টা বসান।"; return; }
+  localStorage.setItem("gemini_api_key",k); $("geminiKey").value="";
+  $("error").textContent="";
+  $("aiResult").innerHTML='<div class="muted">Gemini key সেভ হয়েছে (শেষে '+k.slice(-4)+')। AI বিশ্লেষণ শুরু হচ্ছে…</div>';
+  askGemini();
+});
+if(localStorage.getItem("gemini_api_key"))
+  $("aiResult").innerHTML='<div class="muted">Gemini key সেভ করা আছে। 🤖 বাটনে চাপ দিলে AI বিশ্লেষণ হবে।</div>';
+
 $("pair").addEventListener("change",()=>{updatePrice();candles=[];drawChart();fetchCandles();});
 $("refresh").addEventListener("click",()=>{fetchPairs();fetchCandles();});
 $("saveKey").addEventListener("click",()=>{
@@ -359,7 +449,10 @@ $("demoBtn").addEventListener("click",()=>{
 if(localStorage.getItem("bdt_api_key")) $("status").textContent="সেভ করা key পাওয়া গেছে (শেষে "+localStorage.getItem("bdt_api_key").slice(-4)+"), লাইভ ক্যান্ডেল আসছে…";
 fetchPairs().then(fetchCandles);
 setInterval(fetchPairs,5000);
-setInterval(fetchCandles,10000);
+setInterval(async()=>{ await fetchCandles();
+  if(aiAuto){ const c=closedCandles();
+    if(c.length&&c[c.length-1].epoch!==lastAiEpoch){ lastAiEpoch=c[c.length-1].epoch; askGemini(); } }
+},10000);
 }
 </script>
 </body>
