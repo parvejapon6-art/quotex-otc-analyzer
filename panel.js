@@ -167,7 +167,7 @@ function allCandleScan(c){
 var PAIRS=["EURUSD_otc","GBPUSD_otc","USDJPY_otc","AUDUSD_otc","USDCAD_otc","USDCHF_otc","EURGBP_otc","EURJPY_otc","GBPJPY_otc","XAUUSD_otc","BTCUSD_otc","USDINR_otc","USDBDT_otc","USDPKR_otc","BRLUSD_otc","USDNGN_otc"];
 var candles=[],lastA=null,aiAuto=false,lastAiEpoch=0,aiBusy=false;
 var d=document.createElement('div');d.id='qxai-panel';
-d.style.cssText='position:fixed;top:70px;right:8px;width:250px;z-index:2147483647;background:rgba(11,18,32,.96);color:#e8eef7;border:1px solid #2b3d5f;border-radius:14px;padding:10px;font-family:system-ui,sans-serif;font-size:13px;box-shadow:0 8px 30px rgba(0,0,0,.6)';
+d.style.cssText='position:fixed;top:70px;right:8px;width:215px;z-index:2147483647;background:rgba(11,18,32,.96);color:#e8eef7;border:1px solid #2b3d5f;border-radius:14px;padding:8px;font-family:system-ui,sans-serif;font-size:12px;box-shadow:0 8px 30px rgba(0,0,0,.6)';
 d.innerHTML='<div id="qxai-head" style="display:flex;justify-content:space-between;align-items:center;cursor:move;font-weight:800">'
 +'<span>🤖 OTC AI Panel</span><span><button id="qxai-min" style="background:#1e2c47;color:#fff;border:0;border-radius:6px;padding:2px 8px">–</button> '
 +'<button id="qxai-x" style="background:#7f1d1d;color:#fff;border:0;border-radius:6px;padding:2px 8px">✕</button></span></div>'
@@ -179,16 +179,37 @@ d.innerHTML='<div id="qxai-head" style="display:flex;justify-content:space-betwe
 +'<div id="qxai-time" style="font-size:13px;font-weight:800;margin-top:4px">🕐 সিগন্যালের সময়: —</div>'
 +'<div id="qxai-entry" style="font-size:13px;font-weight:800">⏰ Entry: —</div>'
 +'<div id="qxai-session" style="font-size:11px;margin-top:2px"></div></div>'
-+'<div id="qxai-why" style="font-size:11px;line-height:1.5;margin:6px 0;color:#c7d4ea"></div>'
-+'<button id="qxai-ai" style="width:100%;background:#1d4ed8;color:#fff;border:0;border-radius:8px;padding:9px;font-weight:700">🤖 AI দিয়ে বিশ্লেষণ</button>'
++'<div id="qxai-why" style="display:none;font-size:11px;line-height:1.5;margin:6px 0;color:#c7d4ea"></div>'
++'<button id="qxai-ai" style="width:100%;background:#1d4ed8;color:#fff;border:0;border-radius:8px;padding:9px;font-weight:700;margin-top:6px">🤖 AI দিয়ে বিশ্লেষণ</button>'
 +'<div style="display:flex;gap:6px;margin-top:6px"><button id="qxai-auto" style="flex:1;background:#1e2c47;color:#fff;border:0;border-radius:8px;padding:7px">Auto AI: বন্ধ</button>'
 +'<button id="qxai-keys" style="flex:1;background:#1e2c47;color:#fff;border:0;border-radius:8px;padding:7px">⚙️ Key</button></div>'
++'<div style="display:flex;gap:6px;margin-top:6px"><button id="qxai-detail" style="flex:1;background:#1e2c47;color:#fff;border:0;border-radius:8px;padding:7px">বিস্তারিত দেখুন</button>'
++'<button id="qxai-sound" style="flex:1;background:#1e2c47;color:#fff;border:0;border-radius:8px;padding:7px">🔊 সাউন্ড: চালু</button></div>'
 +'<div id="qxai-out" style="font-size:12px;line-height:1.55;margin-top:8px"></div>'
 +'</div>';
 document.body.appendChild(d);
 var $=function(id){return document.getElementById(id);};
 function fmtTime(dt){return new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Dhaka',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(dt);}
 function signalTimeText(){return '🕐 সিগন্যালের সময়: '+fmtTime(new Date())+' (ঢাকা)';}
+var lastAlertAt=0;
+function alertStrong(){
+  if(localStorage.getItem('qxai_sound')==='0')return;
+  var now=Date.now(); if(now-lastAlertAt<55000)return; lastAlertAt=now;
+  try{if(navigator.vibrate)navigator.vibrate([200,100,200]);}catch(e){}
+  try{
+    var AC=window.AudioContext||window.webkitAudioContext; if(!AC)return;
+    var ctx=alertStrong.ctx||(alertStrong.ctx=new AC());
+    if(ctx.state==='suspended')ctx.resume();
+    [880,880,1320].forEach(function(f,i){
+      var o=ctx.createOscillator(),g=ctx.createGain();
+      o.type='sine';o.frequency.value=f;
+      g.gain.setValueAtTime(0.25,ctx.currentTime+i*0.22);
+      g.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+i*0.22+0.2);
+      o.connect(g);g.connect(ctx.destination);
+      o.start(ctx.currentTime+i*0.22);o.stop(ctx.currentTime+i*0.22+0.21);
+    });
+  }catch(e){}
+}
 $('qxai-x').onclick=function(){d.remove();};
 $('qxai-min').onclick=function(){var b=$('qxai-body');b.style.display=b.style.display==='none'?'block':'none';};
 var drag=null;
@@ -219,6 +240,7 @@ async function load(){
     $('qxai-sig').style.background=a.signal==='CALL'?'#14532d':a.signal==='PUT'?'#7f1d1d':'#713f12';
     $('qxai-price').textContent=$('qxai-pair').value.replace('_otc','')+' · '+c[c.length-1].close.toFixed(5)+' · RSI '+(a.rsi?a.rsi.toFixed(0):'—');
     $('qxai-time').textContent=signalTimeText();tickEntry();
+    if(a.signal!=='WAIT'&&a.confidence>=70)alertStrong();
     $('qxai-why').innerHTML='<b>প্যাটার্ন:</b><br>'+fullPatterns(c).concat(allCandleScan(c)).map(function(x){return '• '+x;}).join('<br>')
     +'<br><b>কারণ:</b><br>'+a.reasons.slice(0,3).map(function(x){return '• '+x;}).join('<br>');
     if(aiAuto&&c[c.length-1].epoch!==lastAiEpoch){lastAiEpoch=c[c.length-1].epoch;askAI();}
@@ -249,6 +271,7 @@ async function askAI(){
       var conf=Math.max(0,Math.min(100,Math.round(+o.confidence||0)));
       var verdict=(sig===a.signal&&sig!=='WAIT'&&conf>=70&&a.confidence>=70)?'✅ দুটো মত মিলেছে — শক্তিশালী '+sig
         :(sig==='WAIT'||a.signal==='WAIT'?'⏳ একদিকে WAIT — ট্রেড নয়':'⚠️ মত মেলেনি — ট্রেড নয়');
+      if(sig===a.signal&&sig!=='WAIT'&&conf>=70&&a.confidence>=70){lastAlertAt=0;alertStrong();}
       out.innerHTML='<b style="font-size:18px">AI: '+sig+' '+conf+'</b><br>'+signalTimeText()+'<br>'+verdict+'<br>'
         +(o.reasons||[]).map(function(x){return '• '+String(x).replace(/</g,'&lt;');}).join('<br>')
         +(o.risk?'<br><span style="color:#fbbf24">ঝুঁকি: '+String(o.risk).replace(/</g,'&lt;')+'</span>':'');
@@ -262,6 +285,10 @@ $('qxai-sig').style.cursor='pointer';
 $('qxai-sig').title='টাচ করলেই নতুন সিগন্যাল';
 $('qxai-sig').onclick=async function(){await load();askAI();};
 $('qxai-auto').onclick=function(){aiAuto=!aiAuto;$('qxai-auto').textContent='Auto AI: '+(aiAuto?'চালু':'বন্ধ');if(aiAuto)askAI();};
+$('qxai-detail').onclick=function(){var w=$('qxai-why'),open=w.style.display!=='none';w.style.display=open?'none':'block';$('qxai-detail').textContent=open?'বিস্তারিত দেখুন':'বিস্তারিত লুকান';};
+function soundLabel(){$('qxai-sound').textContent=localStorage.getItem('qxai_sound')==='0'?'🔇 সাউন্ড: বন্ধ':'🔊 সাউন্ড: চালু';}
+$('qxai-sound').onclick=function(){var off=localStorage.getItem('qxai_sound')==='0';localStorage.setItem('qxai_sound',off?'1':'0');soundLabel();if(off){lastAlertAt=0;alertStrong();}};
+soundLabel();
 $('qxai-pair').onchange=load;
 if(!localStorage.getItem('qxai_bdt')||!localStorage.getItem('qxai_groq'))askKeys();else load();
 setInterval(load,10000);
