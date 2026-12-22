@@ -1,0 +1,193 @@
+/* Quotex OTC AI floating panel — loaded by bookmarklet on Quotex web */
+(function(){
+if(document.getElementById('qxai-panel')){document.getElementById('qxai-panel').style.display='block';return;}
+
+"use strict";
+/* ---------- Indicator math (pure, testable) ---------- */
+function emaSeries(values, period){
+  const k=2/(period+1), out=[]; let prev=null;
+  for(const v of values){ prev = prev===null ? v : v*k + prev*(1-k); out.push(prev); }
+  return out;
+}
+function rsiValue(closes, period){
+  period=period||14; if(closes.length<period+1) return null;
+  let gain=0, loss=0;
+  for(let i=closes.length-period;i<closes.length;i++){ const d=closes[i]-closes[i-1]; if(d>0)gain+=d; else loss-=d; }
+  if(loss===0) return 100; const rs=(gain/period)/(loss/period); return 100-100/(1+rs);
+}
+function macdHist(closes){
+  if(closes.length<35) return null;
+  const fast=emaSeries(closes,12), slow=emaSeries(closes,26);
+  const line=closes.map((_,i)=>fast[i]-slow[i]);
+  const sig=emaSeries(line,9);
+  return line[line.length-1]-sig[sig.length-1];
+}
+function bollinger(closes, period, mult){
+  period=period||20; mult=mult||2; if(closes.length<period) return null;
+  const slice=closes.slice(-period), mean=slice.reduce((a,b)=>a+b,0)/period;
+  const sd=Math.sqrt(slice.reduce((a,b)=>a+(b-mean)*(b-mean),0)/period);
+  return {upper:mean+mult*sd, mid:mean, lower:mean-mult*sd};
+}
+function detectPattern(c){
+  if(c.length<3) return {name:"—",dir:0};
+  const a=c[c.length-3], b=c[c.length-2], d=c[c.length-1];
+  const body=x=>Math.abs(x.close-x.open), range=x=>Math.max(x.high-x.low,1e-12);
+  const green=x=>x.close>x.open, red=x=>x.close<x.open;
+  if(green(d)&&red(b)&&d.close>=b.open&&d.open<=b.close&&body(d)>body(b)) return {name:"Bullish Engulfing",dir:1};
+  if(red(d)&&green(b)&&d.close<=b.open&&d.open>=b.close&&body(d)>body(b)) return {name:"Bearish Engulfing",dir:-1};
+  if(red(a)&&body(b)<range(b)*0.3&&green(d)&&d.close>(a.open+a.close)/2) return {name:"Morning Star",dir:1};
+  if(green(a)&&body(b)<range(b)*0.3&&red(d)&&d.close<(a.open+a.close)/2) return {name:"Evening Star",dir:-1};
+  const lowerWick=Math.min(d.open,d.close)-d.low, upperWick=d.high-Math.max(d.open,d.close);
+  if(lowerWick>body(d)*2&&upperWick<body(d)) return {name:"Hammer",dir:1};
+  if(upperWick>body(d)*2&&lowerWick<body(d)) return {name:"Shooting Star",dir:-1};
+  if(body(d)<range(d)*0.1) return {name:"Doji (অনিশ্চিত)",dir:0};
+  if(body(d)>range(d)*0.85) return {name:green(d)?"Bullish Marubozu":"Bearish Marubozu",dir:green(d)?1:-1};
+  return {name:"স্পষ্ট প্যাটার্ন নেই",dir:0};
+}
+function analyze(candles){
+  // candles: oldest -> newest, closed candles only
+  const closes=candles.map(c=>c.close), last=candles[candles.length-1];
+  const e9=emaSeries(closes,9), e21=emaSeries(closes,21), e50=emaSeries(closes,50);
+  const rsi=rsiValue(closes), macd=macdHist(closes), bb=bollinger(closes), pat=detectPattern(candles);
+  const recent=candles.slice(-10);
+  const slope=recent.length>1 ? (recent[recent.length-1].close-recent[0].close)/recent[0].close : 0;
+  const support=Math.min.apply(null,candles.slice(-30).map(c=>c.low));
+  const resistance=Math.max.apply(null,candles.slice(-30).map(c=>c.high));
+  let bull=0, bear=0; const reasons=[];
+  if(e9[e9.length-1]>e21[e21.length-1]){bull+=18;reasons.push("EMA 9, EMA 21-এর উপরে — স্বল্পমেয়াদি trend উপরে।");}
+  else{bear+=18;reasons.push("EMA 9, EMA 21-এর নিচে — স্বল্পমেয়াদি trend নিচে।");}
+  if(last.close>e50[e50.length-1]){bull+=10;reasons.push("দাম EMA 50-এর উপরে।");}
+  else{bear+=10;reasons.push("দাম EMA 50-এর নিচে।");}
+  if(rsi!==null){
+    if(rsi>=55&&rsi<=70){bull+=14;reasons.push("RSI "+rsi.toFixed(0)+" — ক্রেতাদের শক্তি আছে, অতিরিক্ত গরম নয়।");}
+    else if(rsi>=30&&rsi<=45){bear+=14;reasons.push("RSI "+rsi.toFixed(0)+" — বিক্রেতাদের শক্তি আছে।");}
+    else if(rsi>75){bear+=4;reasons.push("RSI "+rsi.toFixed(0)+" — overbought, উপরে গেলে সতর্কতা।");}
+    else if(rsi<25){bull+=4;reasons.push("RSI "+rsi.toFixed(0)+" — oversold, নিচে গেলে সতর্কতা।");}
+    else reasons.push("RSI "+rsi.toFixed(0)+" — মাঝামাঝি, স্পষ্ট দিক নেই।");
+  }
+  if(macd!==null){
+    if(Math.abs(macd)/last.close<0.00002){reasons.push("MACD histogram প্রায় শূন্য — momentum স্পষ্ট নয়।");}
+    else if(macd>0){bull+=16;reasons.push("MACD histogram positive — momentum উপরে।");}
+    else{bear+=16;reasons.push("MACD histogram negative — momentum নিচে।");}
+  }
+  if(bb){
+    const pos=(last.close-bb.lower)/Math.max(bb.upper-bb.lower,1e-12);
+    if(pos>0.55&&pos<0.9){bull+=10;reasons.push("দাম Bollinger-এর উপরের অর্ধেকে।");}
+    else if(pos<0.45&&pos>0.1){bear+=10;reasons.push("দাম Bollinger-এর নিচের অর্ধেকে।");}
+    else if(pos>=0.9){bear+=3;reasons.push("দাম Bollinger upper band ছুঁয়েছে — ফিরে আসার ঝুঁকি।");}
+    else if(pos<=0.1){bull+=3;reasons.push("দাম Bollinger lower band ছুঁয়েছে — ফিরে আসার সম্ভাবনা।");}
+  }
+  if(slope>0.0004){bull+=12;reasons.push("শেষ ১০ ক্যান্ডেলে দাম উপরের দিকে গেছে।");}
+  else if(slope<-0.0004){bear+=12;reasons.push("শেষ ১০ ক্যান্ডেলে দাম নিচের দিকে গেছে।");}
+  else reasons.push("শেষ ১০ ক্যান্ডেল প্রায় sideways — trend দুর্বল।");
+  if(pat.dir>0){bull+=14;reasons.push("Pattern: "+pat.name+" (bullish)।");}
+  else if(pat.dir<0){bear+=14;reasons.push("Pattern: "+pat.name+" (bearish)।");}
+  else reasons.push("Pattern: "+pat.name+"।");
+  const range30=Math.max(resistance-support,1e-12);
+  if((resistance-last.close)/range30<0.08){bear+=4;reasons.push("দাম resistance-এর খুব কাছে — CALL ঝুঁকিপূর্ণ।");}
+  if((last.close-support)/range30<0.08){bull+=4;reasons.push("দাম support-এর খুব কাছে — PUT ঝুঁকিপূর্ণ।");}
+  const total=bull+bear, win=Math.max(bull,bear);
+  let confidence=total?Math.round(win/total*100):0;
+  confidence=Math.min(confidence,92);
+  const sideways=Math.abs(slope)<=0.0004 && Math.abs(e9[e9.length-1]-e21[e21.length-1])/last.close<0.0003;
+  let signal="WAIT";
+  if(sideways) confidence=Math.min(confidence,65);
+  if(!sideways && confidence>=70) signal=bull>bear?"CALL":"PUT";
+  if(sideways) reasons.push("Sideways market — নিয়ম অনুযায়ী WAIT।");
+  if(signal==="WAIT"&&confidence<70) reasons.push("Confidence 70-এর নিচে — ট্রেড না নেওয়াই ভালো।");
+  return {signal,confidence,bull,bear,reasons,rsi,macd,bb,pattern:pat.name,slope,
+    ema9:e9[e9.length-1],ema21:e21[e21.length-1],ema50:e50[e50.length-1],support,resistance};
+}
+
+var PAIRS=["EURUSD_otc","GBPUSD_otc","USDJPY_otc","AUDUSD_otc","USDCAD_otc","USDCHF_otc","EURGBP_otc","EURJPY_otc","GBPJPY_otc","XAUUSD_otc","BTCUSD_otc","USDINR_otc","USDBDT_otc","USDPKR_otc","BRLUSD_otc","USDNGN_otc"];
+var candles=[],lastA=null,aiAuto=false,lastAiEpoch=0,aiBusy=false;
+var d=document.createElement('div');d.id='qxai-panel';
+d.style.cssText='position:fixed;top:70px;right:8px;width:250px;z-index:2147483647;background:rgba(11,18,32,.96);color:#e8eef7;border:1px solid #2b3d5f;border-radius:14px;padding:10px;font-family:system-ui,sans-serif;font-size:13px;box-shadow:0 8px 30px rgba(0,0,0,.6)';
+d.innerHTML='<div id="qxai-head" style="display:flex;justify-content:space-between;align-items:center;cursor:move;font-weight:800">'
++'<span>🤖 OTC AI Panel</span><span><button id="qxai-min" style="background:#1e2c47;color:#fff;border:0;border-radius:6px;padding:2px 8px">–</button> '
++'<button id="qxai-x" style="background:#7f1d1d;color:#fff;border:0;border-radius:6px;padding:2px 8px">✕</button></span></div>'
++'<div id="qxai-body">'
++'<select id="qxai-pair" style="width:100%;margin:8px 0;background:#0b1220;color:#e8eef7;border:1px solid #2b3d5f;border-radius:8px;padding:8px">'
++PAIRS.map(function(p){return '<option value="'+p+'">'+p.replace('_otc',' (OTC)')+'</option>';}).join('')+'</select>'
++'<div id="qxai-sig" style="text-align:center;border-radius:10px;padding:10px;background:#713f12"><div style="font-size:30px;font-weight:900" id="qxai-big">WAIT</div>'
++'<div id="qxai-conf">Confidence —</div><div id="qxai-price" style="font-size:11px;opacity:.85"></div></div>'
++'<div id="qxai-why" style="font-size:11px;line-height:1.5;margin:6px 0;color:#c7d4ea"></div>'
++'<button id="qxai-ai" style="width:100%;background:#1d4ed8;color:#fff;border:0;border-radius:8px;padding:9px;font-weight:700">🤖 AI দিয়ে বিশ্লেষণ</button>'
++'<div style="display:flex;gap:6px;margin-top:6px"><button id="qxai-auto" style="flex:1;background:#1e2c47;color:#fff;border:0;border-radius:8px;padding:7px">Auto AI: বন্ধ</button>'
++'<button id="qxai-keys" style="flex:1;background:#1e2c47;color:#fff;border:0;border-radius:8px;padding:7px">⚙️ Key</button></div>'
++'<div id="qxai-out" style="font-size:12px;line-height:1.55;margin-top:8px"></div>'
++'</div>';
+document.body.appendChild(d);
+var $=function(id){return document.getElementById(id);};
+$('qxai-x').onclick=function(){d.remove();};
+$('qxai-min').onclick=function(){var b=$('qxai-body');b.style.display=b.style.display==='none'?'block':'none';};
+var drag=null;
+$('qxai-head').addEventListener('touchstart',function(e){var t=e.touches[0];drag={x:t.clientX-d.offsetLeft,y:t.clientY-d.offsetTop};},{passive:true});
+document.addEventListener('touchmove',function(e){if(!drag)return;var t=e.touches[0];d.style.left=Math.max(0,t.clientX-drag.x)+'px';d.style.top=Math.max(0,t.clientY-drag.y)+'px';d.style.right='auto';},{passive:true});
+document.addEventListener('touchend',function(){drag=null;});
+function askKeys(){
+  var b=prompt('Bangladeshi Trader API key বসান (API-...):',localStorage.getItem('qxai_bdt')||'');
+  if(b)localStorage.setItem('qxai_bdt',b.replace(/\s+/g,''));
+  var g=prompt('Groq AI key বসান (gsk_...):',localStorage.getItem('qxai_groq')||'');
+  if(g)localStorage.setItem('qxai_groq',g.replace(/\s+/g,''));
+  load();
+}
+$('qxai-keys').onclick=askKeys;
+function closed(){var n=Math.floor(Date.now()/1000);return candles.filter(function(c){return c.epoch<=n-60;});}
+async function load(){
+  var key=localStorage.getItem('qxai_bdt');
+  if(!key){$('qxai-why').textContent='⚙️ Key বাটনে চাপ দিয়ে দুটো key বসান।';return;}
+  try{
+    var url='https://bangladeshitrader.com/chart/Qx.php?timeframe=M1&pair='+$('qxai-pair').value+'&count=200&key='+encodeURIComponent(key);
+    var r=await fetch(url),j=await r.json();
+    if(!j.success)throw new Error((j.code||'')+' '+(j.error||'ডেটা আসেনি'));
+    candles=j.data.slice().reverse().map(function(c){return{epoch:c.epoch,open:+c.open,high:+c.high,low:+c.low,close:+c.close};});
+    var c=closed(); if(c.length<55){$('qxai-why').textContent='ক্যান্ডেল কম ('+c.length+'/55)';return;}
+    var a=analyze(c);lastA=a;
+    $('qxai-big').textContent=a.signal;
+    $('qxai-conf').textContent='Confidence '+a.confidence+'/100';
+    $('qxai-sig').style.background=a.signal==='CALL'?'#14532d':a.signal==='PUT'?'#7f1d1d':'#713f12';
+    $('qxai-price').textContent=$('qxai-pair').value.replace('_otc','')+' · '+c[c.length-1].close.toFixed(5)+' · RSI '+(a.rsi?a.rsi.toFixed(0):'—');
+    $('qxai-why').innerHTML=a.reasons.slice(0,3).map(function(x){return '• '+x;}).join('<br>');
+    if(aiAuto&&c[c.length-1].epoch!==lastAiEpoch){lastAiEpoch=c[c.length-1].epoch;askAI();}
+  }catch(e){$('qxai-why').textContent='ডেটা আসছে না: '+e.message;}
+}
+async function askAI(){
+  var key=localStorage.getItem('qxai_groq'),out=$('qxai-out'),c=closed();
+  if(!key){out.textContent='⚙️ Key বাটনে Groq key (gsk_...) বসান।';return;}
+  if(c.length<30||aiBusy)return;aiBusy=true;
+  out.textContent='🤖 AI বিশ্লেষণ করছে…';
+  var a=lastA||analyze(c);
+  var rows=c.slice(-60).map(function(x){return[x.open,x.high,x.low,x.close].map(function(v){return+v.toFixed(5);}).join(',');}).join('\n');
+  var prompt='You are a careful technical analyst for 1-minute OTC binary options (Quotex). Pair: '+$('qxai-pair').value+
+   '. Last 60 one-minute candles (open,high,low,close), oldest first:\n'+rows+
+   '\nRSI='+(a.rsi?a.rsi.toFixed(1):'n/a')+', EMA9='+a.ema9.toFixed(5)+', EMA21='+a.ema21.toFixed(5)+', EMA50='+a.ema50.toFixed(5)+
+   ', MACD hist='+(a.macd===null?'n/a':a.macd.toFixed(6))+', pattern='+a.pattern+', rule-based='+a.signal+' '+a.confidence+
+   '. Predict NEXT 1-minute candle. Be conservative: WAIT unless clearly strong (70+). Reply ONLY JSON: {"signal":"CALL|PUT|WAIT","confidence":0-100,"reasons":["short Bengali","short Bengali"],"risk":"short Bengali"}';
+  var models=['openai/gpt-oss-120b','qwen/qwen3.8-27b','openai/gpt-oss-20b'],err='';
+  for(var i=0;i<models.length;i++){
+    try{
+      var r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',
+        headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
+        body:JSON.stringify({model:models[i],temperature:0.2,response_format:{type:'json_object'},messages:[{role:'user',content:prompt}]})});
+      var j=await r.json().catch(function(){return null;});
+      if(!r.ok||!j){err=(j&&j.error&&(j.error.message||j.error))||('HTTP '+r.status);continue;}
+      var o=JSON.parse(j.choices[0].message.content);
+      var sig=['CALL','PUT','WAIT'].indexOf(o.signal)>=0?o.signal:'WAIT';
+      var conf=Math.max(0,Math.min(100,Math.round(+o.confidence||0)));
+      var verdict=(sig===a.signal&&sig!=='WAIT'&&conf>=70&&a.confidence>=70)?'✅ দুটো মত মিলেছে — শক্তিশালী '+sig
+        :(sig==='WAIT'||a.signal==='WAIT'?'⏳ একদিকে WAIT — ট্রেড নয়':'⚠️ মত মেলেনি — ট্রেড নয়');
+      out.innerHTML='<b style="font-size:18px">AI: '+sig+' '+conf+'</b><br>'+verdict+'<br>'
+        +(o.reasons||[]).map(function(x){return '• '+String(x).replace(/</g,'&lt;');}).join('<br>')
+        +(o.risk?'<br><span style="color:#fbbf24">ঝুঁকি: '+String(o.risk).replace(/</g,'&lt;')+'</span>':'');
+      aiBusy=false;return;
+    }catch(e){err=e.message;}
+  }
+  aiBusy=false;out.textContent='AI হয়নি: '+err;
+}
+$('qxai-ai').onclick=askAI;
+$('qxai-auto').onclick=function(){aiAuto=!aiAuto;$('qxai-auto').textContent='Auto AI: '+(aiAuto?'চালু':'বন্ধ');if(aiAuto)askAI();};
+$('qxai-pair').onchange=load;
+if(!localStorage.getItem('qxai_bdt')||!localStorage.getItem('qxai_groq'))askKeys();else load();
+setInterval(load,10000);
+})();

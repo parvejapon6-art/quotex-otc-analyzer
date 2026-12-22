@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="bn"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quotex ভাসমান AI প্যানেল — বসানোর নিয়ম</title>
+<style>body{margin:0;font-family:system-ui,sans-serif;background:#0b1220;color:#e8eef7}
+main{max-width:560px;margin:0 auto;padding:16px}h1{font-size:20px}
+.card{background:#111c30;border:1px solid #1e2c47;border-radius:14px;padding:14px;margin-bottom:12px;line-height:1.7;font-size:15px}
+button{background:#1d4ed8;color:#fff;border:0;border-radius:10px;padding:13px 16px;font-size:16px;font-weight:700;width:100%}
+textarea{width:100%;height:80px;background:#0b1220;color:#9fb2cc;border:1px solid #2b3d5f;border-radius:10px;padding:10px;font-size:12px;box-sizing:border-box}
+.muted{color:#9fb2cc;font-size:13px}</style></head>
+<body><main>
+<h1>🤖 Quotex ভাসমান AI প্যানেল</h1>
+<div class="card">
+<b>একবারই বসাতে হবে:</b><br>
+১. নিচের বাটনে চাপ দিয়ে কোডটা কপি করুন।<br>
+২. Chrome-এ যেকোনো পেজে গিয়ে <b>⋮ → ⭐</b> চেপে বুকমার্ক করুন।<br>
+৩. <b>⋮ → Bookmarks</b>-এ গিয়ে ওই বুকমার্কে চেপে ধরে <b>Edit</b> করুন।<br>
+৪. নাম দিন <b>Quotex AI</b>, আর URL-এর ঘরের পুরনো লেখা মুছে কপি করা কোডটা Paste করে সেভ করুন।
+</div>
+<div class="card">
+<button id="copy">📋 প্যানেলের কোড কপি করুন</button>
+<p class="muted" id="msg">কোডটা মাত্র ১৫৯ অক্ষর, কাটা যাবে না।</p>
+<textarea id="code" readonly></textarea>
+</div>
+<div class="card">
+<b>প্রতিবার ব্যবহার:</b><br>
+১. Chrome-এ Quotex ওয়েবসাইটে লগইন করে চার্ট খুলুন।<br>
+২. অ্যাড্রেস বারে <b>Quotex AI</b> লিখে বুকমার্কটা বেছে নিন — চার্টের উপরে ভাসমান প্যানেল আসবে।<br>
+৩. প্রথমবার দুটো key চাইবে: Bangladeshi Trader key (API-...) আর Groq key (gsk_...)। একবার বসালেই সেভ থাকবে।<br>
+৪. প্যানেলটা উপরের অংশ ধরে টেনে সরানো যায়, – চাপলে ছোট হবে, ✕ চাপলে বন্ধ হবে।
+<p class="muted">⚠️ শুধু সিগন্যাল দেখায়, নিজে ট্রেড করে না। আগে demo-তে যাচাই করুন। WAIT মানে ট্রেড নয়।</p>
+</div>
+</main>
+<script>
+var code="javascript:fetch('https://parvejapon6-art.github.io/quotex-otc-analyzer/panel.js').then(r=>r.text()).then(eval).catch(e=>alert('Panel load হয়নি: '+e.message))";
+document.getElementById('code').value=code;
+document.getElementById('copy').onclick=function(){
+  var t=document.getElementById('code');t.select();t.setSelectionRange(0,99999);
+  function done(){document.getElementById('msg').textContent='✅ কপি হয়েছে! এখন বুকমার্ক Edit করে URL-এর ঘরে Paste করুন।';}
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(code).then(done,function(){document.execCommand('copy');done();});}
+  else{document.execCommand('copy');done();}
+};
+</script></body></html>
