@@ -99,6 +99,38 @@ function analyze(candles){
     ema9:e9[e9.length-1],ema21:e21[e21.length-1],ema50:e50[e50.length-1],support,resistance};
 }
 
+
+function fullPatterns(c){
+  var out=[],n=c.length; if(n<5)return out;
+  var g=function(x){return x.close>x.open;},r=function(x){return x.close<x.open;};
+  var body=function(x){return Math.abs(x.close-x.open);};
+  var range=function(x){return Math.max(x.high-x.low,1e-12);};
+  var a=c[n-3],b=c[n-2],d=c[n-1];
+  if(g(d)&&r(b)&&d.close>=b.open&&d.open<=b.close&&body(d)>body(b))out.push('Bullish Engulfing ▲');
+  if(r(d)&&g(b)&&d.close<=b.open&&d.open>=b.close&&body(d)>body(b))out.push('Bearish Engulfing ▼');
+  if(r(a)&&body(b)<range(b)*0.3&&g(d)&&d.close>(a.open+a.close)/2)out.push('Morning Star ▲');
+  if(g(a)&&body(b)<range(b)*0.3&&r(d)&&d.close<(a.open+a.close)/2)out.push('Evening Star ▼');
+  var lw=Math.min(d.open,d.close)-d.low,uw=d.high-Math.max(d.open,d.close);
+  if(lw>body(d)*2&&uw<body(d))out.push('Hammer / Pin Bar ▲');
+  if(uw>body(d)*2&&lw<body(d))out.push('Shooting Star / Pin Bar ▼');
+  if(body(d)<range(d)*0.1)out.push('Doji — অনিশ্চিত');
+  if(body(d)>range(d)*0.85)out.push(g(d)?'Bullish Marubozu ▲':'Bearish Marubozu ▼');
+  if(g(a)&&g(b)&&g(d)&&b.close>a.close&&d.close>b.close)out.push('Three White Soldiers ▲');
+  if(r(a)&&r(b)&&r(d)&&b.close<a.close&&d.close<b.close)out.push('Three Black Crows ▼');
+  if(Math.abs(b.low-d.low)<range(d)*0.05&&g(d))out.push('Tweezer Bottom ▲');
+  if(Math.abs(b.high-d.high)<range(d)*0.05&&r(d))out.push('Tweezer Top ▼');
+  if(d.high<b.high&&d.low>b.low)out.push('Inside Bar — ব্রেকআউটের অপেক্ষা');
+  if(d.high>b.high&&d.low<b.low)out.push('Outside Bar — শক্তিশালী মুভ');
+  var up=0,dn=0;for(var i=n-5;i<n;i++){if(g(c[i]))up++;else if(r(c[i]))dn++;}
+  out.push('শেষ ৫ ক্যান্ডেল: '+up+' সবুজ / '+dn+' লাল');
+  var hi=Math.max.apply(null,c.slice(-30).map(function(x){return x.high;}));
+  var lo=Math.min.apply(null,c.slice(-30).map(function(x){return x.low;}));
+  var pos=(d.close-lo)/Math.max(hi-lo,1e-12);
+  out.push(pos>0.85?'Resistance-এর কাছে ⚠️':pos<0.15?'Support-এর কাছে ⚠️':'Support/Resistance-এর মাঝখানে');
+  if(!out.length)out.push('স্পষ্ট প্যাটার্ন নেই');
+  return out;
+}
+
 var PAIRS=["EURUSD_otc","GBPUSD_otc","USDJPY_otc","AUDUSD_otc","USDCAD_otc","USDCHF_otc","EURGBP_otc","EURJPY_otc","GBPJPY_otc","XAUUSD_otc","BTCUSD_otc","USDINR_otc","USDBDT_otc","USDPKR_otc","BRLUSD_otc","USDNGN_otc"];
 var candles=[],lastA=null,aiAuto=false,lastAiEpoch=0,aiBusy=false;
 var d=document.createElement('div');d.id='qxai-panel';
@@ -148,7 +180,8 @@ async function load(){
     $('qxai-conf').textContent='Confidence '+a.confidence+'/100';
     $('qxai-sig').style.background=a.signal==='CALL'?'#14532d':a.signal==='PUT'?'#7f1d1d':'#713f12';
     $('qxai-price').textContent=$('qxai-pair').value.replace('_otc','')+' · '+c[c.length-1].close.toFixed(5)+' · RSI '+(a.rsi?a.rsi.toFixed(0):'—');
-    $('qxai-why').innerHTML=a.reasons.slice(0,3).map(function(x){return '• '+x;}).join('<br>');
+    $('qxai-why').innerHTML='<b>প্যাটার্ন:</b><br>'+fullPatterns(c).map(function(x){return '• '+x;}).join('<br>')
+    +'<br><b>কারণ:</b><br>'+a.reasons.slice(0,3).map(function(x){return '• '+x;}).join('<br>');
     if(aiAuto&&c[c.length-1].epoch!==lastAiEpoch){lastAiEpoch=c[c.length-1].epoch;askAI();}
   }catch(e){$('qxai-why').textContent='ডেটা আসছে না: '+e.message;}
 }
@@ -162,7 +195,7 @@ async function askAI(){
   var prompt='You are a careful technical analyst for 1-minute OTC binary options (Quotex). Pair: '+$('qxai-pair').value+
    '. Last 60 one-minute candles (open,high,low,close), oldest first:\n'+rows+
    '\nRSI='+(a.rsi?a.rsi.toFixed(1):'n/a')+', EMA9='+a.ema9.toFixed(5)+', EMA21='+a.ema21.toFixed(5)+', EMA50='+a.ema50.toFixed(5)+
-   ', MACD hist='+(a.macd===null?'n/a':a.macd.toFixed(6))+', pattern='+a.pattern+', rule-based='+a.signal+' '+a.confidence+
+   ', MACD hist='+(a.macd===null?'n/a':a.macd.toFixed(6))+', patterns=['+fullPatterns(c).join('; ')+'], pattern='+a.pattern+', rule-based='+a.signal+' '+a.confidence+
    '. Predict NEXT 1-minute candle. Be conservative: WAIT unless clearly strong (70+). Reply ONLY JSON: {"signal":"CALL|PUT|WAIT","confidence":0-100,"reasons":["short Bengali","short Bengali"],"risk":"short Bengali"}';
   var models=['openai/gpt-oss-120b','qwen/qwen3.8-27b','openai/gpt-oss-20b'],err='';
   for(var i=0;i<models.length;i++){
