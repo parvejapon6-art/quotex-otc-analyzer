@@ -175,7 +175,10 @@ d.innerHTML='<div id="qxai-head" style="display:flex;justify-content:space-betwe
 +'<select id="qxai-pair" style="width:100%;margin:8px 0;background:#0b1220;color:#e8eef7;border:1px solid #2b3d5f;border-radius:8px;padding:8px">'
 +PAIRS.map(function(p){return '<option value="'+p+'">'+p.replace('_otc',' (OTC)')+'</option>';}).join('')+'</select>'
 +'<div id="qxai-sig" style="text-align:center;border-radius:10px;padding:10px;background:#713f12"><div style="font-size:30px;font-weight:900" id="qxai-big">WAIT</div>'
-+'<div id="qxai-conf">Confidence —</div><div id="qxai-price" style="font-size:11px;opacity:.85"></div></div>'
++'<div id="qxai-conf">Confidence —</div><div id="qxai-price" style="font-size:11px;opacity:.85"></div>'
++'<div id="qxai-time" style="font-size:13px;font-weight:800;margin-top:4px">🕐 সিগন্যালের সময়: —</div>'
++'<div id="qxai-entry" style="font-size:13px;font-weight:800">⏰ Entry: —</div>'
++'<div id="qxai-session" style="font-size:11px;margin-top:2px"></div></div>'
 +'<div id="qxai-why" style="font-size:11px;line-height:1.5;margin:6px 0;color:#c7d4ea"></div>'
 +'<button id="qxai-ai" style="width:100%;background:#1d4ed8;color:#fff;border:0;border-radius:8px;padding:9px;font-weight:700">🤖 AI দিয়ে বিশ্লেষণ</button>'
 +'<div style="display:flex;gap:6px;margin-top:6px"><button id="qxai-auto" style="flex:1;background:#1e2c47;color:#fff;border:0;border-radius:8px;padding:7px">Auto AI: বন্ধ</button>'
@@ -184,6 +187,8 @@ d.innerHTML='<div id="qxai-head" style="display:flex;justify-content:space-betwe
 +'</div>';
 document.body.appendChild(d);
 var $=function(id){return document.getElementById(id);};
+function fmtTime(dt){return new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Dhaka',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(dt);}
+function signalTimeText(){return '🕐 সিগন্যালের সময়: '+fmtTime(new Date())+' (ঢাকা)';}
 $('qxai-x').onclick=function(){d.remove();};
 $('qxai-min').onclick=function(){var b=$('qxai-body');b.style.display=b.style.display==='none'?'block':'none';};
 var drag=null;
@@ -213,6 +218,7 @@ async function load(){
     $('qxai-conf').textContent='Confidence '+a.confidence+'/100';
     $('qxai-sig').style.background=a.signal==='CALL'?'#14532d':a.signal==='PUT'?'#7f1d1d':'#713f12';
     $('qxai-price').textContent=$('qxai-pair').value.replace('_otc','')+' · '+c[c.length-1].close.toFixed(5)+' · RSI '+(a.rsi?a.rsi.toFixed(0):'—');
+    $('qxai-time').textContent=signalTimeText();tickEntry();
     $('qxai-why').innerHTML='<b>প্যাটার্ন:</b><br>'+fullPatterns(c).concat(allCandleScan(c)).map(function(x){return '• '+x;}).join('<br>')
     +'<br><b>কারণ:</b><br>'+a.reasons.slice(0,3).map(function(x){return '• '+x;}).join('<br>');
     if(aiAuto&&c[c.length-1].epoch!==lastAiEpoch){lastAiEpoch=c[c.length-1].epoch;askAI();}
@@ -222,8 +228,8 @@ async function askAI(){
   var key=localStorage.getItem('qxai_groq'),out=$('qxai-out'),c=closed();
   if(!key){out.textContent='⚙️ Key বাটনে Groq key (gsk_...) বসান।';return;}
   if(c.length<30)return;aiBusy=true;
-  out.innerHTML='⚡ সিদ্ধান্ত: <b>'+a.signal+' '+a.confidence+'</b> — AI যাচাই করছে…';
   var a=lastA||analyze(c);
+  out.innerHTML='⚡ সিদ্ধান্ত: <b>'+a.signal+' '+a.confidence+'</b><br>'+signalTimeText()+'<br>AI যাচাই করছে…';
   var rows=c.slice(-60).map(function(x){return[x.open,x.high,x.low,x.close].map(function(v){return+v.toFixed(5);}).join(',');}).join('\n');
   var prompt='You are a careful technical analyst for 1-minute OTC binary options (Quotex). Pair: '+$('qxai-pair').value+
    '. Last 60 one-minute candles (open,high,low,close), oldest first:\n'+rows+
@@ -243,7 +249,7 @@ async function askAI(){
       var conf=Math.max(0,Math.min(100,Math.round(+o.confidence||0)));
       var verdict=(sig===a.signal&&sig!=='WAIT'&&conf>=70&&a.confidence>=70)?'✅ দুটো মত মিলেছে — শক্তিশালী '+sig
         :(sig==='WAIT'||a.signal==='WAIT'?'⏳ একদিকে WAIT — ট্রেড নয়':'⚠️ মত মেলেনি — ট্রেড নয়');
-      out.innerHTML='<b style="font-size:18px">AI: '+sig+' '+conf+'</b><br>'+verdict+'<br>'
+      out.innerHTML='<b style="font-size:18px">AI: '+sig+' '+conf+'</b><br>'+signalTimeText()+'<br>'+verdict+'<br>'
         +(o.reasons||[]).map(function(x){return '• '+String(x).replace(/</g,'&lt;');}).join('<br>')
         +(o.risk?'<br><span style="color:#fbbf24">ঝুঁকি: '+String(o.risk).replace(/</g,'&lt;')+'</span>':'');
       aiBusy=false;return;
@@ -262,8 +268,8 @@ setInterval(load,10000);
 function tickEntry(){
   var now=new Date(),sec=60-now.getSeconds();
   var next=new Date(now.getTime()+sec*1000);
-  var t=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Dhaka',hour:'2-digit',minute:'2-digit',hour12:false}).format(next);
-  var el=$('qxai-entry'); if(el)el.textContent='⏰ Entry: '+t+' (আর '+sec+' সে.) · Expiry 1 মিনিট';
+  var expiry=new Date(next.getTime()+60000);
+  var el=$('qxai-entry'); if(el)el.textContent='⏰ Entry: '+fmtTime(next)+' (আর '+sec+' সে.) · Expiry: '+fmtTime(expiry)+' (1 মিনিট)';
   var dh=+new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Dhaka',hour:'2-digit',hour12:false}).format(now);
   var ses=dh>=18&&dh<23?'🟢 সেরা সময় (London+NY) — ট্রেড নেওয়া যায়':
           dh>=13&&dh<18?'🟢 ভালো সময় (London) — ট্রেড নেওয়া যায়':
