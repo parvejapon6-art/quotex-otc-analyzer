@@ -90,11 +90,23 @@ function analyze(candles){
   let confidence=total?Math.round(win/total*100):0;
   confidence=Math.min(confidence,92);
   const sideways=Math.abs(slope)<=0.0004 && Math.abs(e9[e9.length-1]-e21[e21.length-1])/last.close<0.0003;
+  const dir=bull>bear?1:-1;
+  const trend15=closes.length>16?(last.close-closes[closes.length-16])/closes[closes.length-16]:0;
+  const trend30=closes.length>31?(last.close-closes[closes.length-31])/closes[closes.length-31]:0;
+  const m5Conflict=(dir>0&&(trend15<-0.0002||trend30<0))||(dir<0&&(trend15>0.0002||trend30>0));
+  let conflicts=0;
+  if((e9[e9.length-1]>e21[e21.length-1]?1:-1)!==dir)conflicts++;
+  if(macd!==null&&Math.abs(macd)/last.close>=0.00002&&(macd>0?1:-1)!==dir)conflicts++;
+  if(Math.abs(slope)>0.0004&&(slope>0?1:-1)!==dir)conflicts++;
+  if(m5Conflict)conflicts++;
   let signal="WAIT";
   if(sideways) confidence=Math.min(confidence,65);
-  if(!sideways && confidence>=70) signal=bull>bear?"CALL":"PUT";
+  if(conflicts>=2) confidence=Math.min(confidence,68);
+  if(!sideways && conflicts<2 && confidence>=80) signal=dir>0?"CALL":"PUT";
   if(sideways) reasons.push("Sideways market — নিয়ম অনুযায়ী WAIT।");
-  if(signal==="WAIT"&&confidence<70) reasons.push("Confidence 70-এর নিচে — ট্রেড না নেওয়াই ভালো।");
+  if(m5Conflict) reasons.push("বড় trend (M5) সিগন্যালের উল্টো দিকে — WAIT।");
+  if(conflicts>=2) reasons.push("Indicator-গুলো একমত নয় — WAIT।");
+  if(signal==="WAIT"&&confidence<80) reasons.push("Confidence 80-এর নিচে — দুর্বল সিগন্যাল, ট্রেড নয়।");
   return {signal,confidence,bull,bear,reasons,rsi,macd,bb,pattern:pat.name,slope,
     ema9:e9[e9.length-1],ema21:e21[e21.length-1],ema50:e50[e50.length-1],support,resistance};
 }
@@ -241,7 +253,7 @@ async function load(){
     $('qxai-sig').style.background=a.signal==='CALL'?'#14532d':a.signal==='PUT'?'#7f1d1d':'#713f12';
     $('qxai-price').textContent=$('qxai-pair').value.replace('_otc','')+' · '+c[c.length-1].close.toFixed(5)+' · RSI '+(a.rsi?a.rsi.toFixed(0):'—');
     $('qxai-time').textContent=signalTimeText();tickEntry();
-    if(a.signal!=='WAIT'&&a.confidence>=70)alertStrong();
+    if(a.signal!=='WAIT'&&a.confidence>=80)alertStrong();
     $('qxai-why').innerHTML='<b>প্যাটার্ন:</b><br>'+fullPatterns(c).concat(allCandleScan(c)).map(function(x){return '• '+x;}).join('<br>')
     +'<br><b>কারণ:</b><br>'+a.reasons.slice(0,3).map(function(x){return '• '+x;}).join('<br>');
     if(aiAuto&&c[c.length-1].epoch!==lastAiEpoch){lastAiEpoch=c[c.length-1].epoch;askAI();}
@@ -258,7 +270,7 @@ async function askAI(){
    '. Last 60 one-minute candles (open,high,low,close), oldest first:\n'+rows+
    '\nRSI='+(a.rsi?a.rsi.toFixed(1):'n/a')+', EMA9='+a.ema9.toFixed(5)+', EMA21='+a.ema21.toFixed(5)+', EMA50='+a.ema50.toFixed(5)+
    ', MACD hist='+(a.macd===null?'n/a':a.macd.toFixed(6))+', patterns=['+fullPatterns(c).concat(allCandleScan(c)).join('; ')+'], pattern='+a.pattern+', rule-based='+a.signal+' '+a.confidence+
-   '. Predict NEXT 1-minute candle. Be conservative: WAIT unless clearly strong (70+). Reply ONLY JSON: {"signal":"CALL|PUT|WAIT","confidence":0-100,"reasons":["short Bengali","short Bengali"],"risk":"short Bengali"}';
+   '. Predict NEXT 1-minute candle. Be conservative: WAIT unless clearly strong (80+). Reply ONLY JSON: {"signal":"CALL|PUT|WAIT","confidence":0-100,"reasons":["short Bengali","short Bengali"],"risk":"short Bengali"}';
   var models=['openai/gpt-oss-20b','qwen/qwen3.8-27b','openai/gpt-oss-120b'],err='';
   for(var i=0;i<models.length;i++){
     try{
@@ -270,9 +282,9 @@ async function askAI(){
       var o=JSON.parse(j.choices[0].message.content);
       var sig=['CALL','PUT','WAIT'].indexOf(o.signal)>=0?o.signal:'WAIT';
       var conf=Math.max(0,Math.min(100,Math.round(+o.confidence||0)));
-      var verdict=(sig===a.signal&&sig!=='WAIT'&&conf>=70&&a.confidence>=70)?'✅ দুটো মত মিলেছে — শক্তিশালী '+sig
+      var verdict=(sig===a.signal&&sig!=='WAIT'&&conf>=80&&a.confidence>=80)?'✅ দুটো মত মিলেছে — শক্তিশালী '+sig
         :(sig==='WAIT'||a.signal==='WAIT'?'⏳ একদিকে WAIT — ট্রেড নয়':'⚠️ মত মেলেনি — ট্রেড নয়');
-      if(sig===a.signal&&sig!=='WAIT'&&conf>=70&&a.confidence>=70){lastAlertAt=0;alertStrong();}
+      if(sig===a.signal&&sig!=='WAIT'&&conf>=80&&a.confidence>=80){lastAlertAt=0;alertStrong();}
       out.innerHTML='<b style="font-size:18px">AI: '+sig+' '+conf+'</b><br>'+signalTimeText()+'<br>'+verdict+'<br>'
         +(o.reasons||[]).map(function(x){return '• '+String(x).replace(/</g,'&lt;');}).join('<br>')
         +(o.risk?'<br><span style="color:#fbbf24">ঝুঁকি: '+String(o.risk).replace(/</g,'&lt;')+'</span>':'');
