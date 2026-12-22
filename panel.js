@@ -264,6 +264,13 @@ function tickEntry(){
   var next=new Date(now.getTime()+sec*1000);
   var t=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Dhaka',hour:'2-digit',minute:'2-digit',hour12:false}).format(next);
   var el=$('qxai-entry'); if(el)el.textContent='⏰ Entry: '+t+' (আর '+sec+' সে.) · Expiry 1 মিনিট';
+  var dh=+new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Dhaka',hour:'2-digit',hour12:false}).format(now);
+  var ses=dh>=18&&dh<23?'🟢 সেরা সময় (London+NY) — ট্রেড নেওয়া যায়':
+          dh>=13&&dh<18?'🟢 ভালো সময় (London) — ট্রেড নেওয়া যায়':
+          dh>=23||dh<2?'🟡 মোটামুটি (NY) — সাবধানে':
+          dh>=7&&dh<13?'🟡 মোটামুটি (Asia) — শুধু শক্তিশালী সিগন্যালে':
+          '🔴 শান্ত সময় — ট্রেড না নেওয়াই ভালো, সকাল ৭টার পর';
+  var se=$('qxai-session'); if(se)se.textContent=ses;
 }
 setInterval(tickEntry,500);tickEntry();
 })();
