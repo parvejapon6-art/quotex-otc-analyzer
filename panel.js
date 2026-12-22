@@ -185,6 +185,7 @@ d.innerHTML='<div id="qxai-head" style="display:flex;justify-content:space-betwe
 +'<button id="qxai-keys" style="flex:1;background:#1e2c47;color:#fff;border:0;border-radius:8px;padding:7px">⚙️ Key</button></div>'
 +'<div style="display:flex;gap:6px;margin-top:6px"><button id="qxai-detail" style="flex:1;background:#1e2c47;color:#fff;border:0;border-radius:8px;padding:7px">বিস্তারিত দেখুন</button>'
 +'<button id="qxai-sound" style="flex:1;background:#1e2c47;color:#fff;border:0;border-radius:8px;padding:7px">🔊 সাউন্ড: চালু</button></div>'
++'<button id="qxai-minute" style="width:100%;background:#14532d;color:#fff;border:0;border-radius:8px;padding:8px;font-weight:700;margin-top:6px">⏱️ প্রতি মিনিটে সিগন্যাল: চালু</button>'
 +'<div id="qxai-out" style="font-size:12px;line-height:1.55;margin-top:8px"></div>'
 +'</div>';
 document.body.appendChild(d);
@@ -289,6 +290,19 @@ $('qxai-detail').onclick=function(){var w=$('qxai-why'),open=w.style.display!=='
 function soundLabel(){$('qxai-sound').textContent=localStorage.getItem('qxai_sound')==='0'?'🔇 সাউন্ড: বন্ধ':'🔊 সাউন্ড: চালু';}
 $('qxai-sound').onclick=function(){var off=localStorage.getItem('qxai_sound')==='0';localStorage.setItem('qxai_sound',off?'1':'0');soundLabel();if(off){lastAlertAt=0;alertStrong();}};
 soundLabel();
+function minuteLabel(){var on=localStorage.getItem('qxai_minute')!=='0';$('qxai-minute').textContent=on?'⏱️ প্রতি মিনিটে সিগন্যাল: চালু':'⏱️ প্রতি মিনিটে সিগন্যাল: বন্ধ';$('qxai-minute').style.background=on?'#14532d':'#1e2c47';}
+$('qxai-minute').onclick=function(){var on=localStorage.getItem('qxai_minute')!=='0';localStorage.setItem('qxai_minute',on?'0':'1');minuteLabel();if(!on){load().then(function(){if(localStorage.getItem('qxai_groq'))askAI();});}};
+minuteLabel();
+var lastMinuteSignal='';
+setInterval(function(){
+  if(localStorage.getItem('qxai_minute')==='0')return;
+  var now=new Date();
+  if(now.getSeconds()<5)return;
+  var key=now.getFullYear()+'-'+now.getMonth()+'-'+now.getDate()+' '+now.getHours()+':'+now.getMinutes();
+  if(key===lastMinuteSignal)return;
+  lastMinuteSignal=key;
+  load().then(function(){if(localStorage.getItem('qxai_groq'))askAI();});
+},500);
 $('qxai-pair').onchange=load;
 if(!localStorage.getItem('qxai_bdt')||!localStorage.getItem('qxai_groq'))askKeys();else load();
 setInterval(load,10000);
